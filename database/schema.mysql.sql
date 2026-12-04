@@ -219,7 +219,7 @@ CREATE TABLE IF NOT EXISTS products (
   sale_price DECIMAL(18,2) NOT NULL DEFAULT 0,
   issue_rate DECIMAL(18,2) NOT NULL DEFAULT 0,
   min_price DECIMAL(18,2) NOT NULL DEFAULT 0,
-  tax_rate DECIMAL(6,2) NOT NULL DEFAULT 0,
+
   reorder_level DECIMAL(18,3) NOT NULL DEFAULT 0,
   has_expiry TINYINT(1) NOT NULL DEFAULT 0,
   photo_path VARCHAR(255) NULL,
@@ -731,7 +731,7 @@ CREATE TABLE IF NOT EXISTS stock_movements (
   id INT AUTO_INCREMENT PRIMARY KEY,
   product_id INT NOT NULL,
   warehouse_id INT NOT NULL,
-  type VARCHAR(30) NOT NULL,
+  type VARCHAR(30) NOT NULL,  -- includes salesman_issue_out and salesman_recycle
   qty DECIMAL(18,3) NOT NULL,
   unit_cost DECIMAL(18,4) NOT NULL DEFAULT 0,
   total_cost DECIMAL(18,2) NOT NULL DEFAULT 0,
@@ -896,6 +896,166 @@ CREATE TABLE IF NOT EXISTS daily_production (
   INDEX idx_dp_date (`date`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+
+-- ==========================================================
+-- Opening Balances & Previous Records Tables
+-- ==========================================================
+
+CREATE TABLE IF NOT EXISTS raw_material_opening_stocks (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  material_id INT NOT NULL,
+  opening_quantity DECIMAL(18,3) NOT NULL DEFAULT 0,
+  unit VARCHAR(20) NOT NULL DEFAULT 'KG',
+  unit_cost DECIMAL(18,2) NOT NULL DEFAULT 0,
+  total_value DECIMAL(18,2) NOT NULL DEFAULT 0,
+  warehouse_id INT NULL,
+  opening_date DATE NOT NULL,
+  remarks VARCHAR(255) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_rmo_matl (material_id),
+  INDEX idx_rmo_date (opening_date),
+  CONSTRAINT fk_rmo_matl FOREIGN KEY (material_id) REFERENCES products(id) ON DELETE CASCADE,
+  CONSTRAINT fk_rmo_ware FOREIGN KEY (warehouse_id) REFERENCES warehouses(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS finished_goods_opening_stocks (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  product_id INT NOT NULL,
+  opening_bundles DECIMAL(18,3) NOT NULL DEFAULT 0,
+  opening_packets DECIMAL(18,3) NOT NULL DEFAULT 0,
+  cost_per_bundle DECIMAL(18,2) NOT NULL DEFAULT 0,
+  total_stock_value DECIMAL(18,2) NOT NULL DEFAULT 0,
+  warehouse_id INT NULL,
+  opening_date DATE NOT NULL,
+  remarks VARCHAR(255) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX fg_o_prod (product_id),
+  INDEX fg_o_date (opening_date),
+  CONSTRAINT fg_o_matl FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE,
+  CONSTRAINT fg_o_ware FOREIGN KEY (warehouse_id) REFERENCES warehouses(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS cash_bank_opening_balances (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  account_id INT NOT NULL,
+  opening_balance DECIMAL(18,2) NOT NULL DEFAULT 0,
+  balance_type VARCHAR(20) NOT NULL,   -- cash|bank|owner-held|other
+  opening_date DATE NOT NULL,
+  remarks VARCHAR(255) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX cb_o_acc (account_id),
+  INDEX cb_o_date (opening_date),
+  CONSTRAINT cb_o_acc FOREIGN KEY (account_id) REFERENCES cash_bank_accounts(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS salesman_opening_accounts (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  salesman_id INT NOT NULL,
+  opening_stock_issued DECIMAL(18,3) NOT NULL DEFAULT 0,
+  stock_currently_held DECIMAL(18,3) NOT NULL DEFAULT 0,
+  stock_already_sold DECIMAL(18,3) NOT NULL DEFAULT 0,
+  previous_sales_amount DECIMAL(18,2) NOT NULL DEFAULT 0,
+  cash_received DECIMAL(18,2) NOT NULL DEFAULT 0,
+  bank_received DECIMAL(18,2) NOT NULL DEFAULT 0,
+  previous_outstanding_receivable DECIMAL(18,2) NOT NULL DEFAULT 0,
+  good_returns DECIMAL(18,3) NOT NULL DEFAULT 0,
+  damaged_returns DECIMAL(18,3) NOT NULL DEFAULT 0,
+  previous_expenses DECIMAL(18,2) NOT NULL DEFAULT 0,
+  other_adjustments DECIMAL(18,2) NOT NULL DEFAULT 0,
+  final_outstanding_balance DECIMAL(18,2) NOT NULL DEFAULT 0,
+  opening_date DATE NOT NULL,
+  remarks VARCHAR(255) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ INDEX sm_o_sman (salesman_id),
+ INDEX sm_o_date (opening_date),
+  CONSTRAINT sm_o_sman FOREIGN KEY (salesman_id) REFERENCES salesmen(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS supplier_opening_balances (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  supplier_id INT NOT NULL,
+  previous_purchase_balance DECIMAL(18,2) NOT NULL DEFAULT 0,
+  total_previous_payments DECIMAL(18,2) NOT NULL DEFAULT 0,
+  outstanding_payable DECIMAL(18,2) NOT NULL DEFAULT 0,
+  advance_paid DECIMAL(18,2) NOT NULL DEFAULT 0,
+  opening_date DATE NOT NULL,
+  description VARCHAR(255) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX sup_o_sup (supplier_id),
+  INDEX sup_o_date (opening_date),
+  CONSTRAINT sup_o_sup FOREIGN KEY (supplier_id) REFERENCES suppliers(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS employee_opening_balances (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  employee_id INT NOT NULL,
+  previous_advance DECIMAL(18,2) NOT NULL DEFAULT 0,
+  advance_already_recovered DECIMAL(18,2) NOT NULL DEFAULT 0,
+  outstanding_advance DECIMAL(18,2) NOT NULL DEFAULT 0,
+  previous_unpaid_salary DECIMAL(18,2) NOT NULL DEFAULT 0,
+  other_outstanding_amounts DECIMAL(18,2) NOT NULL DEFAULT 0,
+  opening_date DATE NOT NULL,
+  remarks VARCHAR(255) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX emp_o_emp (employee_id),
+ INDEX emp_o_date (opening_date),
+  CONSTRAINT emp_o_emp FOREIGN KEY (employee_id) REFERENCES employees(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS capital_loans_ledger (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  category VARCHAR(20) NOT NULL,   -- owner_capital|owner_drawings|loans_given|loans_taken|asset|bill|other
+  description VARCHAR(255) NOT NULL,
+  amount DECIMAL(18,2) NOT NULL DEFAULT 0,
+  opening_date DATE NOT NULL,
+  is_asset TINYINT(1) NOT NULL DEFAULT 0,
+  is_liability TINYINT(1) NOT NULL DEFAULT 0,
+  related_entity VARCHAR(100) NULL,
+  opening_date_full DATE NOT NULL,
+  remarks VARCHAR(255) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS previous_expenses (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  category VARCHAR(50) NOT NULL,
+  financial_year VARCHAR(9) NOT NULL,
+  expense_date DATE NOT NULL,
+  amount DECIMAL(18,2) NOT NULL DEFAULT 0,
+  description VARCHAR(255) NULL,
+  payment_source VARCHAR(20) NOT NULL,   -- cash|bank|none
+  journal_posted TINYINT(1) NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS opening_balance_summary (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  opening_date DATE NOT NULL,
+  raw_material_value DECIMAL(18,2) NOT NULL DEFAULT 0,
+  finished_goods_value DECIMAL(18,2) NOT NULL DEFAULT 0,
+  total_cash DECIMAL(18,2) NOT NULL DEFAULT 0,
+  total_bank_balance DECIMAL(18,2) NOT NULL DEFAULT 0,
+  owner_held_company_funds DECIMAL(18,2) NOT NULL DEFAULT 0,
+  total_salesman_stock_value DECIMAL(18,2) NOT NULL DEFAULT 0,
+  total_salesman_receivables DECIMAL(18,2) NOT NULL DEFAULT 0,
+  total_supplier_payables DECIMAL(18,2) NOT NULL DEFAULT 0,
+  total_employee_advances DECIMAL(18,2) NOT NULL DEFAULT 0,
+  total_unpaid_salaries DECIMAL(18,2) NOT NULL DEFAULT 0,
+  total_loans_receivable DECIMAL(18,2) NOT NULL DEFAULT 0,
+  total_loans_payable DECIMAL(18,2) NOT NULL DEFAULT 0,
+  total_assets DECIMAL(18,2) NOT NULL DEFAULT 0,
+  total_liabilities DECIMAL(18,2) NOT NULL DEFAULT 0,
+  opening_capital_equity DECIMAL(18,2) NOT NULL DEFAULT 0,
+  reconciled TINYINT(1) NOT NULL DEFAULT 0,
+  difference DECIMAL(18,2) NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ==========================================================
+-- End Opening Balances Tables
+-- ==========================================================
+
 CREATE TABLE IF NOT EXISTS daily_production_items (
   id INT AUTO_INCREMENT PRIMARY KEY,
   run_id INT NOT NULL,
@@ -1031,7 +1191,7 @@ CREATE TABLE IF NOT EXISTS purchase_items (
   qty_kg DECIMAL(18,3) NULL,
   unit_cost DECIMAL(18,2) NOT NULL DEFAULT 0,
   discount DECIMAL(18,2) NOT NULL DEFAULT 0,
-  tax_rate DECIMAL(6,2) NOT NULL DEFAULT 0,
+
   tax_amount DECIMAL(18,2) NOT NULL DEFAULT 0,
   line_total DECIMAL(18,2) NOT NULL DEFAULT 0,
   is_bonus TINYINT(1) NOT NULL DEFAULT 0,
@@ -1087,6 +1247,9 @@ CREATE TABLE IF NOT EXISTS sales_invoices (
   bonus_scheme VARCHAR(100) NULL,
   status VARCHAR(10) NOT NULL DEFAULT 'posted',
   journal_entry_id INT NULL,
+  salesman_issue_id INT NULL,
+  paid_amount DECIMAL(18,2) NOT NULL DEFAULT 0,
+  balance_amount DECIMAL(18,2) NOT NULL DEFAULT 0,
   created_by INT NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT fk_si_c FOREIGN KEY (customer_id) REFERENCES customers(id),
@@ -1104,7 +1267,7 @@ CREATE TABLE IF NOT EXISTS sales_invoice_items (
   qty DECIMAL(18,3) NOT NULL,
   unit_price DECIMAL(18,2) NOT NULL DEFAULT 0,
   discount DECIMAL(18,2) NOT NULL DEFAULT 0,
-  tax_rate DECIMAL(6,2) NOT NULL DEFAULT 0,
+
   tax_amount DECIMAL(18,2) NOT NULL DEFAULT 0,
   line_total DECIMAL(18,2) NOT NULL DEFAULT 0,
   net_before_tax DECIMAL(18,2) NOT NULL DEFAULT 0,
@@ -1174,6 +1337,11 @@ CREATE TABLE IF NOT EXISTS salesman_issues (
   bonus_scheme VARCHAR(100) NULL,
   notes VARCHAR(255) NULL,
   related_issue_id INT NULL,
+  sales_invoice_id INT NULL,
+  customer_id INT NULL,
+  area VARCHAR(100) NULL,
+  area_id INT NULL,
+  payment_status VARCHAR(12) NOT NULL DEFAULT 'unpaid',
   created_by INT NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT fk_si2_sm FOREIGN KEY (salesman_id) REFERENCES salesmen(id),
@@ -1248,6 +1416,7 @@ CREATE TABLE IF NOT EXISTS salesman_payments (
   id INT AUTO_INCREMENT PRIMARY KEY,
   receipt_no VARCHAR(30) NULL UNIQUE,
   salesman_id INT NOT NULL,
+  collected_by_salesman_id INT NULL,
   `date` DATE NOT NULL,
   total_amount DECIMAL(18,2) NOT NULL,
   cash_amount DECIMAL(18,2) NOT NULL DEFAULT 0,
@@ -1256,6 +1425,7 @@ CREATE TABLE IF NOT EXISTS salesman_payments (
   bank_account_id INT NULL,
   bank_reference VARCHAR(60) NULL,
   payment_method VARCHAR(10) NOT NULL DEFAULT 'cash',
+  entry_type VARCHAR(24) NOT NULL DEFAULT 'collection',
   notes VARCHAR(255) NULL,
   received_by INT NULL,
   journal_entry_id INT NULL,
@@ -1275,6 +1445,7 @@ CREATE TABLE IF NOT EXISTS salesman_payment_allocations (
   id INT AUTO_INCREMENT PRIMARY KEY,
   payment_id INT NOT NULL,
   issue_id INT NOT NULL,
+  sales_invoice_id INT NULL,
   salesman_id INT NOT NULL,
   amount DECIMAL(18,2) NOT NULL DEFAULT 0,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -1283,6 +1454,25 @@ CREATE TABLE IF NOT EXISTS salesman_payment_allocations (
   CONSTRAINT fk_spa_payment FOREIGN KEY (payment_id) REFERENCES salesman_payments(id) ON DELETE CASCADE,
   CONSTRAINT fk_spa_issue FOREIGN KEY (issue_id) REFERENCES salesman_issues(id) ON DELETE CASCADE,
   CONSTRAINT fk_spa_sm FOREIGN KEY (salesman_id) REFERENCES salesmen(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS salesman_return_customer_credits (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  return_id INT NOT NULL,
+  customer_id INT NULL,
+  salesman_id INT NOT NULL,
+  related_issue_id INT NULL,
+  sales_invoice_id INT NULL,
+  date DATE NOT NULL,
+  qty DECIMAL(18,3) NOT NULL DEFAULT 0,
+  rate DECIMAL(18,2) NOT NULL DEFAULT 0,
+  amount DECIMAL(18,2) NOT NULL DEFAULT 0,
+  balance_after DECIMAL(18,2) NOT NULL DEFAULT 0,
+  notes VARCHAR(255) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_src_return (return_id),
+  KEY idx_src_customer (customer_id),
+  KEY idx_src_issue (related_issue_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS salesman_salary_payments (
@@ -1326,6 +1516,7 @@ CREATE TABLE IF NOT EXISTS salesman_salary_advances (
 CREATE TABLE IF NOT EXISTS salesman_expenses (
   id INT AUTO_INCREMENT PRIMARY KEY,
   salesman_id INT NOT NULL,
+  salesman_issue_id INT NULL,
   `date` DATE NOT NULL,
   expense_type VARCHAR(20) NOT NULL,
   amount DECIMAL(18,2) NOT NULL,
@@ -1391,7 +1582,12 @@ CREATE TABLE IF NOT EXISTS expense_categories (
   name VARCHAR(100) NOT NULL UNIQUE,
   gl_account_id INT NOT NULL,
   is_active TINYINT(1) NOT NULL DEFAULT 1,
-  is_archived TINYINT(1) NOT NULL DEFAULT 0
+  is_archived TINYINT(1) NOT NULL DEFAULT 0,
+  slug VARCHAR(80) NULL,
+  category_group VARCHAR(60) NULL,
+  field_template VARCHAR(60) NULL,
+  custom_fields TEXT NULL,
+  sort_order INT NOT NULL DEFAULT 0
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS other_income (
@@ -1437,7 +1633,8 @@ CREATE TABLE IF NOT EXISTS expenses (
   INDEX idx_exp_status (status),
   person_name VARCHAR(120) NULL,
   qty DECIMAL(18,3) NULL,
-  notes TEXT NULL
+  notes TEXT NULL,
+  metadata TEXT NULL
 ) ENGINE=InnoDB;
 
 -- ---------- Claims & bonuses ----------
@@ -1526,6 +1723,69 @@ CREATE TABLE IF NOT EXISTS journal_lines (
   INDEX idx_jl_sup (supplier_id)
 ) ENGINE=InnoDB;
 
+
+-- ---------- Record edit control (creator metadata + pending field edits) ----------
+CREATE TABLE IF NOT EXISTS edit_record_owners (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  entity VARCHAR(80) NOT NULL,
+  entity_id INT NOT NULL,
+  created_by INT NOT NULL,
+  created_at DATETIME NOT NULL,
+  updated_by INT NULL,
+  updated_at DATETIME NULL,
+  source VARCHAR(30) NOT NULL DEFAULT 'insert',
+  UNIQUE KEY uq_eco_entity (entity, entity_id),
+  INDEX idx_eco_creator (created_by, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS edit_change_requests (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  entity VARCHAR(80) NOT NULL,
+  entity_id INT NOT NULL,
+  route VARCHAR(160) NOT NULL,
+  requested_by INT NOT NULL,
+  requested_at DATETIME NOT NULL,
+  status VARCHAR(12) NOT NULL DEFAULT 'pending',
+  proposed_changes LONGTEXT NOT NULL,
+  before_values LONGTEXT NULL,
+  approval_request_id INT NULL,
+  controller VARCHAR(120) NULL,
+  method VARCHAR(120) NULL,
+  decided_by INT NULL,
+  decided_at DATETIME NULL,
+  decision_note TEXT NULL,
+  applied_by INT NULL,
+  applied_at DATETIME NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_ecr_status (status, requested_at),
+  INDEX idx_ecr_entity (entity, entity_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------- New-record control (pending Manager/Accountant creates) ----------
+CREATE TABLE IF NOT EXISTS create_change_requests (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  route VARCHAR(160) NOT NULL,
+  request_type VARCHAR(40) NOT NULL,
+  party VARCHAR(160) NULL,
+  amount DECIMAL(18,2) NOT NULL DEFAULT 0,
+  requested_by INT NOT NULL,
+  requested_at DATETIME NOT NULL,
+  status VARCHAR(12) NOT NULL DEFAULT 'pending',
+  payload LONGTEXT NOT NULL,
+  query LONGTEXT NULL,
+  payload_hash VARCHAR(64) NOT NULL,
+  approval_request_id INT NULL,
+  controller VARCHAR(120) NULL,
+  method VARCHAR(120) NULL,
+  decided_by INT NULL,
+  decided_at DATETIME NULL,
+  decision_note TEXT NULL,
+  applied_by INT NULL,
+  applied_at DATETIME NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_ccr_status (status, requested_at),
+  INDEX idx_ccr_hash (requested_by, payload_hash)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------- Approvals (outgoing payments require Owner/Admin approval) ----------
 CREATE TABLE IF NOT EXISTS approval_requests (
@@ -1624,6 +1884,25 @@ CREATE TABLE IF NOT EXISTS payroll_deductions (
   amount DECIMAL(18,2) NOT NULL,
   INDEX idx_pd_payroll (payroll_id),
   INDEX idx_pd_source (source_type, source_id)
+) ENGINE=InnoDB;
+
+
+CREATE TABLE IF NOT EXISTS payroll_extra_payments (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  payroll_id INT NOT NULL,
+  category VARCHAR(20) NOT NULL,   -- bonus|overtime|incentive|allowance|other
+  amount DECIMAL(18,2) NOT NULL,
+  description VARCHAR(255) NULL,
+  `date` DATE NOT NULL,
+  account_id INT NOT NULL,
+  status VARCHAR(12) NOT NULL DEFAULT 'pending',
+  journal_entry_id INT NULL,
+  requested_by INT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_ep_payroll (payroll_id),
+  INDEX idx_ep_acc (account_id),
+  CONSTRAINT fk_ep_payroll FOREIGN KEY (payroll_id) REFERENCES payroll(id) ON DELETE CASCADE,
+  CONSTRAINT fk_ep_acc FOREIGN KEY (account_id) REFERENCES cash_bank_accounts(id)
 ) ENGINE=InnoDB;
 
 
@@ -1790,5 +2069,63 @@ CREATE TABLE IF NOT EXISTS gifts (
   CONSTRAINT fk_gift_exp FOREIGN KEY (expense_id) REFERENCES expenses(id) ON DELETE SET NULL
 ) ENGINE=InnoDB;
 
+CREATE TABLE IF NOT EXISTS offline_devices (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  device_id VARCHAR(64) NOT NULL UNIQUE,
+  device_name VARCHAR(150) NULL,
+  platform VARCHAR(80) NULL,
+  user_id INT NULL,
+  last_seen_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  last_sync_at DATETIME NULL,
+  is_active TINYINT(1) NOT NULL DEFAULT 1,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_od_user (user_id),
+  INDEX idx_od_active (is_active)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS offline_sync_entries (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  entry_uuid VARCHAR(64) NOT NULL UNIQUE,
+  device_id VARCHAR(64) NULL,
+  user_id INT NULL,
+  entry_type VARCHAR(50) NOT NULL,
+  title VARCHAR(150) NULL,
+  action_url VARCHAR(255) NULL,
+  payload LONGTEXT NOT NULL,
+  geo_lat DECIMAL(11,8) NULL,
+  geo_lng DECIMAL(11,8) NULL,
+  geo_accuracy DECIMAL(10,2) NULL,
+  geo_address VARCHAR(255) NULL,
+  offline_created_at DATETIME NOT NULL,
+  synced_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  status VARCHAR(20) NOT NULL DEFAULT 'synced',
+  result_ref VARCHAR(100) NULL,
+  conflict_reason TEXT NULL,
+  notes TEXT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_ose_status (status),
+  INDEX idx_ose_synced_at (synced_at),
+  INDEX idx_ose_device (device_id),
+  INDEX idx_ose_user (user_id),
+  INDEX idx_ose_type (entry_type)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 SET FOREIGN_KEY_CHECKS = 1;
+
+-- Supplier/product rate map used by the purchase screen.
+CREATE TABLE IF NOT EXISTS supplier_products (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  supplier_id INT NOT NULL,
+  product_id INT NOT NULL,
+  default_rate DECIMAL(18,2) NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_supplier_product (supplier_id, product_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Per-user permission overrides.
+CREATE TABLE IF NOT EXISTS user_permissions (
+  user_id INT NOT NULL,
+  permission_id INT NOT NULL,
+  PRIMARY KEY (user_id, permission_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

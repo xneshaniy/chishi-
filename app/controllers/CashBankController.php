@@ -101,7 +101,15 @@ final class CashBankController {
                 redirect('cashbank/payments');
             } catch (Throwable $e) { flash('error', $e->getMessage()); redirect('cashbank/payments/new'); }
         }
-        view('cashbank/payment_new', ['suppliers' => db_all('SELECT id, code, name FROM suppliers WHERE is_active = 1 ORDER BY name'), 'accounts' => db_all("SELECT id, name, type FROM cash_bank_accounts WHERE is_active = 1 ORDER BY type, name"), 'title' => 'New Payment']);
+        view('cashbank/payment_new', [
+            'suppliers' => db_all('SELECT id, code, name FROM suppliers WHERE is_active = 1 ORDER BY name'),
+            'accounts' => db_all("SELECT id, name, type FROM cash_bank_accounts WHERE is_active = 1 ORDER BY type, name"),
+            'partyType' => in_array(inp('party_type'), ['supplier', 'owner'], true) ? inp('party_type') : 'supplier',
+            'partyId' => intv(inp('party_id')),
+            'amount' => round(num(inp('amount')), 2),
+            'reference' => inp('reference'),
+            'title' => 'New Payment',
+        ]);
     }
 
     public static function transfers(): void {

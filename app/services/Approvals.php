@@ -6,7 +6,7 @@
  *       Owner/Admin decides in /admin/approvals →
  *       approved  → dispatch to the matching Posting handler (exactly once)
  *       rejected  → nothing posts; balances unchanged
- * Requester can never approve their own request. All decisions audited with who/when/amount/reason.
+ * Regular requesters cannot approve their own request; Owner/Admin may self-approve. All decisions audited with who/when/amount/reason.
  */
 final class Approvals {
 
@@ -36,7 +36,7 @@ final class Approvals {
             $req = db_one('SELECT * FROM approval_requests WHERE id = ?', [$id]);
             if (!$req) throw new RuntimeException(__('Approval request not found'));
             if ($req['status'] !== 'pending') throw new RuntimeException(__('Already decided (') . $req['status'] . ').');
-            if ((int)$req['requested_by'] === $deciderId) {
+            if ((int)$req['requested_by'] === $deciderId && !self::deciderIsOwnerOrAdmin($deciderId)) {
                 throw new RuntimeException(__('You cannot approve your own request.'));
             }
             if (!$approve && trim($note) === '') throw new RuntimeException(__('A rejection reason is required.'));
@@ -46,7 +46,7 @@ final class Approvals {
                     [$deciderId, now_local(), $note, $id]);
                 audit('reject', 'approval_requests', $id, $note);
                 // Rejected request never affects balances — but mark the source doc as rejected so it cannot post later
-                self::markSourceRejected($req);
+                self::markSourceRejected($req, $deciderId, $note);
                 try { Notifications::notifyApprovalDecided($id, false, $note); } catch (Throwable $e) { error_log('notify decision: ' . $e->getMessage()); }
                 return ['rejected', (int)$req['reference_id'], $note];
             }
@@ -78,7 +78,15 @@ final class Approvals {
         });
     }
 
-    private static function markSourceRejected(array $req): void {
+    private static function deciderIsOwnerOrAdmin(int $deciderId): bool {
+        if ($deciderId <= 0) return false;
+        if ((int)($_SESSION['user_id'] ?? 0) === $deciderId) return is_owner_or_admin();
+        $roles = db_all('SELECT r.code FROM roles r JOIN user_roles ur ON ur.role_id = r.id WHERE ur.user_id = ?', [$deciderId]);
+        $codes = array_map(fn($r) => strtolower((string)$r['code']), $roles);
+        return in_array('owner', $codes, true) || in_array('admin', $codes, true);
+    }
+
+    private static function markSourceRejected(array $req, int $deciderId = 0, string $note = ''): void {
         switch ($req['reference_type']) {
             case 'payments': case 'payroll': case 'bank_transfers':
                 db_exec("UPDATE {$req['reference_type']} SET status = 'rejected' WHERE id = ?", [(int)$req['reference_id']]); break;
@@ -113,6 +121,8 @@ final class Approvals {
             case 'salesman_salary_advances': db_exec("UPDATE salesman_salary_advances SET status = 'rejected' WHERE id = ? AND status = 'pending'", [(int)$req['reference_id']]); break;
             case 'salesman_expenses':        db_exec("UPDATE salesman_expenses SET status = 'rejected' WHERE id = ? AND status = 'pending'", [(int)$req['reference_id']]); break;
             case 'other_income':             db_exec("UPDATE other_income SET status = 'rejected' WHERE id = ? AND status = 'pending'", [(int)$req['reference_id']]); break;
+            case 'edit_change_request':      EditPolicy::rejectDecision((int)$req['reference_id'], $deciderId, $note); break;
+            case 'create_change_request':    CreatePolicy::rejectDecision((int)$req['reference_id'], $deciderId, $note); break;
             // Gift rejection cascades to its linked expense (money gifts); goods gift never touches stock
             case 'gifts':
                 $g = db_one('SELECT expense_id FROM gifts WHERE id = ?', [(int)$req['reference_id']]);
@@ -182,6 +192,8 @@ final class Approvals {
                 audit('activate', 'salesmen', (int)$req['reference_id'], 'New salesman registration approved by admin ' . $deciderId);
                 return 'salesman activated';
             case 'factory_issues':      Posting::postFactoryIssue((int)$req['reference_id']); return 'factory consumption posted';
+            case 'edit_change_request': return EditPolicy::applyDecision((int)$req['reference_id'], $deciderId);
+            case 'create_change_request': return CreatePolicy::applyDecision((int)$req['reference_id'], $deciderId);
             default: throw new RuntimeException(__('Unknown approval reference type: ') . $req['reference_type']);
         }
     }
@@ -213,6 +225,10 @@ final class Approvals {
             case 'payroll_payments':
                 $x = db_one('SELECT pp.*, e.id AS employee_id, e.name AS emp, p.period_start, p.period_end FROM payroll_payments pp JOIN payroll p ON p.id = pp.payroll_id JOIN employees e ON e.id = p.employee_id WHERE pp.id = ?', [$refId]);
                 if ($x) { $d['party'] = $x['emp']; $d['method'] = strtoupper($x['method'] ?? 'cash'); $d['account'] = $acc($x['account_id']); $d['date'] = $x['created_at'] ?? null; $d['amount'] = $x['amount']; $d['description'] = 'Period ' . ($x['period_start'] ?? '') . ' → ' . ($x['period_end'] ?? ''); $d['status'] = $x['status']; $d['party_kind'] = 'employee'; $d['party_id'] = (int)$x['employee_id']; }
+                break;
+            case 'payroll_extra_payments':
+                $x = db_one('SELECT * FROM payroll_extra_payments WHERE id = ?', [$refId]);
+                if ($x) { $d['party'] = $x['description'] ?: 'Extra Payment'; $d['method'] = strtoupper($x['description'] !== null ? 'cash' : 'company'); $d['account'] = $acc($x['account_id']); $d['date'] = $x['created_at'] ?? null; $d['amount'] = $x['amount']; $d['description'] = 'Extra Payment (' . $x['category'] . ') — ' . ($x['description'] ?? ''); $d['status'] = $x['status']; $d['party_kind'] = 'employee'; $d['party_id'] = (int)$x['payroll_id']; }
                 break;
             case 'salesman_salary_payments':
                 $x = db_one('SELECT p.*, s.name FROM salesman_salary_payments p JOIN salesmen s ON s.id = p.salesman_id WHERE p.id = ?', [$refId]);
@@ -303,6 +319,14 @@ final class Approvals {
             case 'sales_invoices':
                 $x = db_one('SELECT i.*, COALESCE(c.name, \'Walk-in\') AS name FROM sales_invoices i LEFT JOIN customers c ON c.id = i.customer_id WHERE i.id = ?', [$refId]);
                 if ($x) { $d['party'] = $x['name']; $d['date'] = $x['date']; $d['amount'] = $x['total']; $d['description'] = 'Sale ' . ($x['invoice_no'] ?? ''); $d['status'] = $x['status']; $d['party_kind'] = 'customer'; $d['party_id'] = (int)$x['customer_id']; }
+                break;
+            case 'edit_change_request':
+                $edit = EditPolicy::source($refId);
+                foreach (['party', 'party_code', 'description', 'status', 'date', 'edit'] as $k) { $d[$k] = $edit[$k] ?? $d[$k]; }
+                break;
+            case 'create_change_request':
+                $create = CreatePolicy::source($refId);
+                foreach (['party', 'party_code', 'description', 'status', 'date', 'amount', 'create'] as $k) { $d[$k] = $create[$k] ?? $d[$k]; }
                 break;
         }
         // Enrich party with ID code + saved profile photo (employees/salesmen only) so the

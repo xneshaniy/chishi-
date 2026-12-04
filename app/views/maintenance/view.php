@@ -48,7 +48,7 @@
     <?php if (!empty($m['approved_at'])): ?><div><span class="muted"><?= __('Approved by:') ?></span> <?= e(db_val('SELECT full_name FROM users WHERE id = ?', [(int)$m['approved_by']]) ?: 'system') ?> · <?= dt_display($m['approved_at']) ?></div><?php endif; ?>
   </div>
   <?php if (!empty($m['attachment'])): ?><p class="help no-print"><?= __('Attachment:') ?> <a href="<?= e(url('maintenance/' . (int)$m['id'] . '/attachment')) ?>" target="_blank">📎 <?= e($m['record_no']) ?></a></p><?php endif; ?>
-  <p class="help"><?= __('Status:') ?> <?= strtoupper(e($m['status'])) ?><?= $m['expense_id'] ? ' · ' . __('Expense linked') . ' #' . (int)$m['expense_id'] : '' ?><?= __(' · Generated') ?> <?= dt_display(now_local()) ?><?= __(' · Software: JUSTI NUMBER ONE ERP') ?></p>
+  <p class="help"><?= __('Status:') ?> <?= strtoupper(e($m['status'])) ?><?= $m['expense_id'] ? ' · ' . __('Expense linked') . ' #' . (int)$m['expense_id'] : '' ?><?= __(' · Generated') ?> <?= dt_display(now_local()) ?></p>
 
   <?php if ($assetHistory): ?><div class="help"><?= __('Previous history for this asset') ?></div>
   <table class="tbl"><thead><tr><th><?= __('No.') ?></th><th><?= __('Date') ?></th><th><?= __('Problem') ?></th><th class="num"><?= __('Total') ?></th><th><?= __('Status') ?></th></tr></thead>

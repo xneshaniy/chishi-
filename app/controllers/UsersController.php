@@ -51,18 +51,13 @@ final class UsersController {
                     'email' => inp('email'),
                     'phone' => inp('phone'),
                     'password_hash' => password_hash($password, PASSWORD_DEFAULT),
-                    'temp_password' => $password,
                     'branch_id' => $branchId,
                     'is_active' => 1,
-                    'force_password_change' => 0,
+                    'force_password_change' => 1,
                     'created_at' => now_local()
                 ]);
                 foreach ($roleIds as $rid) db_exec('INSERT INTO user_roles (user_id, role_id) VALUES (?,?)', [$uid, $rid]);
-                if ($permIds) {
-                    foreach ($permIds as $pid) {
-                        db_exec('INSERT INTO user_permissions (user_id, permission_id) VALUES (?,?)', [$uid, $pid]);
-                    }
-                }
+                user_set_custom_permissions($uid, $permIds);
                 audit('create', 'users', $uid, "Created user $username");
             });
             flash('success', __('User ') . $username . __(' created successfully.'));
@@ -101,9 +96,8 @@ final class UsersController {
                 $newPassword = $_POST['password'] ?? '';
                 if ($newPassword !== '') {
                     if (strlen($newPassword) < 8) throw new RuntimeException('Password must be at least 8 characters.');
-                    db_exec('UPDATE users SET password_hash = ?, temp_password = ?, force_password_change = 0 WHERE id = ?', [
+                    db_exec('UPDATE users SET password_hash = ?, temp_password = NULL, force_password_change = 1 WHERE id = ?', [
                         password_hash($newPassword, PASSWORD_DEFAULT),
-                        $newPassword,
                         $id
                     ]);
                 }
@@ -111,13 +105,8 @@ final class UsersController {
                 foreach ($roleIds as $rid) db_exec('INSERT INTO user_roles (user_id, role_id) VALUES (?,?)', [$id, $rid]);
 
                 // Save custom permissions if submitted
-                db_exec('DELETE FROM user_permissions WHERE user_id = ?', [$id]);
-                if (isset($_POST['perms']) && is_array($_POST['perms'])) {
-                    $permIds = array_map('intval', $_POST['perms']);
-                    foreach ($permIds as $pid) {
-                        db_exec('INSERT INTO user_permissions (user_id, permission_id) VALUES (?,?)', [$id, $pid]);
-                    }
-                }
+                $permIds = isset($_POST['perms']) && is_array($_POST['perms']) ? array_map('intval', $_POST['perms']) : [];
+                user_set_custom_permissions($id, $permIds);
 
                 audit('update', 'users', $id, "Updated user {$user['username']}" . ($newPassword !== '' ? ' (password reset)' : ''));
             });
@@ -132,7 +121,7 @@ final class UsersController {
         foreach (db_all('SELECT role_id, permission_id FROM role_permissions') as $rp) {
             $rolePermMap[(int)$rp['role_id']][] = (int)$rp['permission_id'];
         }
-        $custom = array_map('intval', array_column(db_all('SELECT permission_id FROM user_permissions WHERE user_id = ?', [$id]), 'permission_id'));
+        $custom = user_custom_permission_ids($id);
         if ($custom) {
             $userPerms = $custom;
         } else {
@@ -162,9 +151,8 @@ final class UsersController {
         $user = db_one('SELECT id, username FROM users WHERE id = ?', [$id]);
         if (!$user) { flash('error', __('User not found.')); redirect('users'); }
 
-        db_exec('UPDATE users SET password_hash = ?, temp_password = ?, force_password_change = 0 WHERE id = ?', [
+        db_exec('UPDATE users SET password_hash = ?, temp_password = NULL, force_password_change = 1 WHERE id = ?', [
             password_hash($newPassword, PASSWORD_DEFAULT),
-            $newPassword,
             $id
         ]);
         audit('update', 'users', $id, "Admin reset password for {$user['username']}");
@@ -174,10 +162,13 @@ final class UsersController {
 
     public static function toggleUser(): void {
         require_post(); csrf_verify();
+        if (!is_owner_or_admin()) { flash('error', __('Only Owner/Admin can change user status.')); redirect('users'); }
         $id = intv(inp('id'));
         if ($id === (int)($_SESSION['user_id'] ?? 0)) { flash('error', __('You cannot deactivate yourself.')); redirect('users'); }
         $user = $id ? db_one('SELECT id, is_active FROM users WHERE id = ?', [$id]) : null;
         if (!$user) { flash('error', __('User not found.')); redirect('users'); }
+        $codes = array_map('strval', array_column(db_all('SELECT r.code FROM roles r JOIN user_roles ur ON ur.role_id = r.id WHERE ur.user_id = ?', [$id]), 'code'));
+        if (in_array('owner', $codes, true)) { flash('error', __('Owner accounts cannot be deactivated.')); redirect('users'); }
         // Never allow the last active Owner/Admin account to be deactivated.
         if ((int)$user['is_active'] === 1 && self::isActiveOwnerOrAdmin($id) && !self::otherActiveOwnerAdmins($id)) {
             flash('error', __('Cannot deactivate the last active Owner/Admin account.')); redirect('users');
@@ -249,7 +240,7 @@ final class UsersController {
         if ($driver === 'sqlite') {
             $tables = array_column(db_all("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'pk_%'"), 'name');
         } else {
-            $tables = array_map('reset', db_all("SHOW TABLES"));
+            $tables = array_map(static fn(array $r): string => (string)array_values($r)[0], db_all("SHOW TABLES"));
         }
         $linked = [];
         foreach ($tables as $t) {

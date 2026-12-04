@@ -69,7 +69,7 @@
 </table>
 <?php if (count($events) > 60): ?><p class="help"><?= __('… and') ?> <?= count($events) - 60 ?> <?= __('more rows in the selected period (see the Overview tab for the full list).') ?></p><?php endif; ?>
 <?php endif; ?>
-<p class="help" style="margin-top:12px"><?= __('Status:') ?>POSTED<?= __(' · Generated') ?> <?= dt_display(now_local()) ?><?= __(' · Software: JUSTI NUMBER ONE ERP') ?></p>
+<p class="help" style="margin-top:12px"><?= __('Status:') ?>POSTED<?= __(' · Generated') ?> <?= dt_display(now_local()) ?></p>
 <div style="display:flex;justify-content:space-between;margin-top:28px;gap:40px">
   <div style="text-align:center;min-width:150px;border-top:1px solid var(--charcoal);padding-top:6px"><?= __('Received by') ?></div>
   <div style="text-align:center;min-width:150px;border-top:1px solid var(--charcoal);padding-top:6px"><?= __('Salesman signature') ?></div>

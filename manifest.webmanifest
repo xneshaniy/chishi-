@@ -1,0 +1,65 @@
+{
+  "name": "Chishti Tobacco Company - Private Limited Company",
+  "short_name": "CTC (Pvt) Ltd",
+  "description": "Chishti Tobacco Company - Private Limited Company",
+  "start_url": "index.php",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#0e5a34",
+  "theme_color": "#0e5a34",
+  "lang": "ur",
+  "icons": [
+    {
+      "src": "assets/img/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/img/icon-maskable-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "assets/img/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/img/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "assets/img/ctc-logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "سیلز اینٹری (Sales)",
+      "url": "index.php?r=sales/invoices/new",
+      "description": "نئی سیلز انوائس یا آرڈر"
+    },
+    {
+      "name": "ریکوری وصولی (Recovery)",
+      "url": "index.php?r=salesmen",
+      "description": "سیلزمین ریکوری اور وصولی"
+    },
+    {
+      "name": "خرچہ (Expense)",
+      "url": "index.php?r=expenses/new",
+      "description": "روزمرہ کے اخراجات"
+    },
+    {
+      "name": "ڈیش بورڈ (Dashboard)",
+      "url": "index.php?r=dashboard",
+      "description": "مین ڈیش بورڈ"
+    }
+  ]
+}

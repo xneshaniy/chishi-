@@ -16,7 +16,7 @@ foreach (['fifo', 'weighted_average'] as $method) {
     seed_base($pdo);
 
     $wh = (int)db_val("SELECT id FROM warehouses WHERE code = 'WH-MAIN'");
-    $pid = db_insert('products', ['sku' => 'FIFO-TEST', 'name' => 'FIFO Widget', 'kind' => 'finished', 'purchase_price' => 100, 'sale_price' => 150, 'tax_rate' => 0, 'is_active' => 1, 'created_at' => now_local()]);
+    $pid = db_insert('products', ['sku' => 'FIFO-TEST', 'name' => 'FIFO Widget', 'kind' => 'finished', 'purchase_price' => 100, 'sale_price' => 150, 'is_active' => 1, 'created_at' => now_local()]);
     // Batch 1: 10 @ 100; Batch 2: 10 @ 120
     Inventory::receive($pid, $wh, 10, 100, 'purchase', 'test', 1);
     Inventory::receive($pid, $wh, 10, 120, 'purchase', 'test', 2);

@@ -52,7 +52,7 @@ $csrf = csrf_from('sales/invoices/new', $owner);
     'csrf' => $csrf, 'idem_key' => 'e2e-walkin-' . bin2hex(random_bytes(5)),
     'customer_id' => '', 'date' => $today, 'payment_type' => 'cash',
     'cash_account_id' => 1,
-    'items' => ['product_id' => [(int)$prod['id']], 'qty' => ['1'], 'price' => ['500'], 'discount' => ['0'], 'tax_rate' => ['0']],
+    'items' => ['product_id' => [(int)$prod['id']], 'qty' => ['1'], 'price' => ['500'], 'discount' => ['0'], ],
     'discount' => '0.00',
 ], $owner);
 ok('walk-in invoice POST redirects', $code === 302);
@@ -70,7 +70,7 @@ ok('stock deducted exactly once (−1)', $afterQty === $beforeQty - 1.0 || $afte
 [$code, $body] = http_req('POST', 'sales/invoices/new', [
     'csrf' => csrf_from('sales/invoices/new', $owner), 'idem_key' => 'e2e-credit-' . bin2hex(random_bytes(5)),
     'customer_id' => '', 'date' => $today, 'payment_type' => 'credit',
-    'items' => ['product_id' => [(int)$prod['id']], 'qty' => ['1'], 'price' => ['500'], 'discount' => ['0'], 'tax_rate' => ['0']],
+    'items' => ['product_id' => [(int)$prod['id']], 'qty' => ['1'], 'price' => ['500'], 'discount' => ['0'], ],
     'discount' => '0.00',
 ], $owner);
 $lastInv = (int)$pdo->query("SELECT COALESCE(MAX(id),0) FROM sales_invoices")->fetchColumn();
@@ -81,7 +81,7 @@ $sm3 = $pdo->query("SELECT id FROM salesmen WHERE is_active = 1 ORDER BY id LIMI
 [$code] = http_req('POST', 'sales/invoices/new', [
     'csrf' => csrf_from('sales/invoices/new', $owner), 'idem_key' => 'e2e-creditok-' . bin2hex(random_bytes(5)),
     'salesman_id' => $sm3, 'date' => $today, 'payment_type' => 'credit',
-    'items' => ['product_id' => [(int)$prod['id']], 'qty' => ['1'], 'price' => ['500'], 'discount' => ['0'], 'tax_rate' => ['0']],
+    'items' => ['product_id' => [(int)$prod['id']], 'qty' => ['1'], 'price' => ['500'], 'discount' => ['0'], ],
     'discount' => '0.00',
 ], $owner);
 ok('credit sale with salesman posts (302)', $code === 302);

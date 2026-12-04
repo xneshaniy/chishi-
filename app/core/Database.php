@@ -28,6 +28,11 @@ final class Database {
         return self::$pdo;
     }
 
+    /** Active PDO driver name (mysql / sqlite). */
+    public static function driver(): string {
+        return self::connect()->getAttribute(PDO::ATTR_DRIVER_NAME);
+    }
+
     private static function opts(): array {
         return [
             PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
@@ -68,5 +73,11 @@ function db_insert(string $table, array $data): int {
     $cols = array_keys($data);
     $sql = 'INSERT INTO ' . $table . ' (' . implode(',', $cols) . ') VALUES (' . implode(',', array_fill(0, count($cols), '?')) . ')';
     $s = db()->prepare($sql); $s->execute(array_values($data));
-    return (int)db()->lastInsertId();
+    $id = (int)db()->lastInsertId();
+    // Record the creator at insert time so later edit requests can prove ownership
+    // without guessing from legacy rows that have no created_by column.
+    if ($id > 0 && class_exists('EditPolicy')) {
+        try { EditPolicy::trackInsert($table, $id); } catch (Throwable $e) {}
+    }
+    return $id;
 }

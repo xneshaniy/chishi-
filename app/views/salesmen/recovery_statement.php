@@ -91,5 +91,5 @@
   </table></div>
 
   <p class="help" style="margin-top:16px"><?= __('Formula') ?>: <?= __('Posted goods invoices − cash payments − bank payments − approved goods return credits − approved adjustments. Salary, expenses and advances are excluded.') ?></p>
-  <p class="help" style="text-align:right"><?= __('Software: JUSTI NUMBER ONE ERP') ?></p>
+  
 </div>

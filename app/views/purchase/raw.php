@@ -8,8 +8,7 @@ $tonUnit = $tonUnit ?? max(1, (float)setting('rm_unit_ton', '1000'));
 <!-- ═══════════════════ TAB BAR ═══════════════════ -->
 <div class="simple-hero no-print" style="padding:12px 18px 0;margin-bottom:0">
   <div class="greet">
-    <span style="font-size:22px;font-weight:800"><?= __('Raw Material') ?></span><br>
-    <small><?= __('Purchases, warehouse stock levels, summary by material, and supplier product mappings') ?></small>
+    <span style="font-size:22px;font-weight:800"><?= __('Raw Material') ?></span>
   </div>
 </div>
 <nav class="tabs-bar no-print" aria-label="<?= e(__('Raw Material tabs')) ?>">
@@ -96,14 +95,16 @@ $tonUnit = $tonUnit ?? max(1, (float)setting('rm_unit_ton', '1000'));
       </thead>
       <tbody>
         <?php
-        $grandQtyKg = 0; $grandTotal = 0; $grandPaid = 0;
+        $grandQtyKg = 0; $grandTotal = 0; $grandPaid = 0; $grandPaidSeen = [];
         foreach ($p['rows'] as $r):
           $qtyKg   = (float)($r['qty_kg'] > 0 ? $r['qty_kg'] : UnitConverter::toKg($r['qty'], $r['unit_short'] ?? 'KG'));
           $qtyTon  = $qtyKg / $tonUnit;
           $rateKg  = $qtyKg > 0 ? (float)$r['line_total'] / $qtyKg : 0;
           $paid    = (float)($r['amount_paid'] ?? 0);
-          $rem     = max(0, (float)$r['line_total'] - $paid);
-          $grandQtyKg += $qtyKg; $grandTotal += (float)$r['line_total']; $grandPaid += $paid;
+          $invoiceRem = max(0, (float)($r['total'] ?? $r['line_total']) - $paid);
+          $rem     = $invoiceRem;
+          $grandQtyKg += $qtyKg; $grandTotal += (float)$r['line_total'];
+          if (!isset($grandPaidSeen[(int)$r['id']])) { $grandPaid += $paid; $grandPaidSeen[(int)$r['id']] = true; }
         ?>
         <tr>
           <td><?= date_display($r['date']) ?></td>
@@ -114,10 +115,18 @@ $tonUnit = $tonUnit ?? max(1, (float)setting('rm_unit_ton', '1000'));
           <td class="num"><strong><?= money($r['line_total']) ?></strong></td>
           <td class="num" style="color:#1d6530;font-weight:700"><?= money($paid) ?></td>
           <td class="num" style="color:<?= $rem > 0 ? '#8f1d13' : '#1d6530' ?>;font-weight:700"><?= money($rem) ?></td>
-          <td class="no-print">
+          <td class="no-print" style="white-space:nowrap">
             <a class="btn btn-outline btn-sm" href="<?= e(url('purchase/invoices/' . (int)$r['id'])) ?>">
               <?= __('Detail') ?>
             </a>
+            <?php if ($invoiceRem > 0.009 && is_owner_or_admin()): ?>
+              <a class="btn btn-primary btn-sm" href="<?= e(url('cashbank/payments/new', [
+                  'party_type' => 'supplier',
+                  'party_id' => (int)($r['supplier_id'] ?? 0),
+                  'amount' => number_format($invoiceRem, 2, '.', ''),
+                  'reference' => (string)($r['invoice_no'] ?? ''),
+              ])) ?>"><?= __('Repay') ?></a>
+            <?php endif; ?>
           </td>
         </tr>
         <?php endforeach; ?>

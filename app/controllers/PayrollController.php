@@ -155,7 +155,10 @@ final class PayrollController {
         foreach (db_all("SELECT pp.payroll_id, SUM(pp.amount) AS amt FROM payroll_payments pp JOIN payroll p ON p.id = pp.payroll_id WHERE pp.status = 'pending' AND p.period_start = ? AND p.period_end = ? GROUP BY pp.payroll_id", [$from, $to]) as $r) {
             $pending[(int)$r['payroll_id']] = (float)$r['amt'];
         }
-        view('payroll/payroll', ['from' => $from, 'to' => $to, 'rows' => $rows, 'sum' => $sum, 'paidSum' => $paidSum, 'pendingPay' => $pending, 'accounts' => db_all("SELECT id, name, type FROM cash_bank_accounts WHERE is_active = 1 ORDER BY type, name"), 'title' => 'Payroll Run']);
+        // Active employees for the generation selection UI — grouped by pay frequency
+        $monthlyEmps = db_all("SELECT id, code, name, salary_type, salary_rate, salary_frequency, join_date FROM employees WHERE is_active = 1 AND COALESCE(is_archived, 0) = 0 AND COALESCE(salary_frequency, salary_type) = 'monthly' ORDER BY name");
+        $weeklyEmps = db_all("SELECT id, code, name, salary_type, salary_rate, salary_frequency, join_date FROM employees WHERE is_active = 1 AND COALESCE(is_archived, 0) = 0 AND COALESCE(salary_frequency, salary_type) = 'weekly' ORDER BY name");
+        view('payroll/payroll', ['from' => $from, 'to' => $to, 'rows' => $rows, 'sum' => $sum, 'paidSum' => $paidSum, 'pendingPay' => $pending, 'monthlyEmps' => $monthlyEmps, 'weeklyEmps' => $weeklyEmps, 'accounts' => db_all("SELECT id, name, type FROM cash_bank_accounts WHERE is_active = 1 ORDER BY type, name"), 'title' => 'Payroll Run']);
     }
 
     public static function payrollGenerate(): void {
@@ -163,9 +166,15 @@ final class PayrollController {
         $from = inp('period_start', date('Y-m-01')); $to = inp('period_end', date('Y-m-t'));
         $frequency = in_array(inp('frequency'), ['monthly', 'weekly', 'all'], true) ? inp('frequency') : 'all';
         if ((new DateTimeImmutable($to)) < (new DateTimeImmutable($from))) { flash('error', __('Period end before start.')); redirect('payroll'); }
+        // Employee selection: if specific employees chosen, generate only for them (ignores frequency filter for those picks)
+        $employeeIds = null;
+        $rawIds = inp('employee_ids');
+        if (is_array($rawIds) && count($rawIds) > 0) {
+            $employeeIds = array_map('intval', array_filter($rawIds, fn($v) => is_numeric($v)));
+        }
         try {
-            $created = Payroll::generate($from, $to, (int)($_SESSION['user_id'] ?? 0), null, $frequency === 'all' ? null : $frequency);
-            $which = $frequency === 'all' ? __('All employees') : ($frequency === 'weekly' ? __('Weekly') : __('Monthly'));
+            $created = Payroll::generate($from, $to, (int)($_SESSION['user_id'] ?? 0), $employeeIds, $frequency === 'all' ? null : $frequency);
+            $which = $employeeIds ? __('selected employee(s)') : ($frequency === 'all' ? __('All employees') : ($frequency === 'weekly' ? __('Weekly') : __('Monthly')));
             flash('success', sprintf(__('Draft payroll generated for %d employee(s) — %s. Review and click Pay.'), $created, $which));
         } catch (Throwable $e) { flash('error', $e->getMessage()); redirect('payroll', ['from' => $from, 'to' => $to]); }
         redirect('payroll', ['from' => $from, 'to' => $to]);
@@ -174,10 +183,14 @@ final class PayrollController {
     /**
      * Submit a salary payment for Owner/Admin approval — full or PARTIAL.
      * Creates a payroll_payments row (pending) + approval request; journal posts only after approval.
+     * Extra payments are optional additions to the basic salary.
      */
     public static function payrollPay(): void {
         require_post(); csrf_verify();
         $id = intv(inp('id')); $accountId = intv(inp('account_id')); $amount = round(num(inp('amount', '0')), 2);
+        $extraAmount = round(num(inp('extra_amount', '0')), 2);
+        $extraCategory = inp('extra_category');
+        $extraDescription = inp('extra_description');
         if (!$accountId) { flash('error', __('Select the cash/bank account used for payment.')); redirect('payroll'); }
         $p = db_one("SELECT p.*, e.name AS employee FROM payroll p JOIN employees e ON e.id = p.employee_id WHERE p.id = ?", [$id]);
         if (!$p || !in_array($p['status'], ['draft', 'partial'], true)) { flash('error', __('Only draft or partially paid payslips can be submitted for payment.')); redirect('payroll'); }
@@ -191,9 +204,19 @@ final class PayrollController {
         $notes = inp('notes');
         $empName = $p['employee'];
         $payId = 0;
-        Database::transaction(function () use ($id, $amount, $accountId, $notes, $p, $empName, &$payId) {
+        Database::transaction(function () use ($id, $amount, $accountId, $notes, $p, $empName, &$payId, $extraAmount, $extraCategory, $extraDescription) {
             $payId = db_insert('payroll_payments', ['payroll_id' => $id, 'date' => today(), 'amount' => $amount, 'account_id' => $accountId, 'notes' => $notes ?: null, 'status' => 'pending', 'requested_by' => (int)($_SESSION['user_id'] ?? 0), 'created_at' => now_local()]);
+            // Create extra payment entry if amount > 0 and category specified
+            if ($extraAmount > 0 && $extraCategory !== '') {
+                $epCategory = in_array($extraCategory, ['bonus', 'overtime', 'incentive', 'allowance', 'other'], true) ? $extraCategory : 'other';
+                db_insert('payroll_extra_payments', ['payroll_id' => $id, 'category' => $epCategory, 'amount' => $extraAmount, 'description' => $extraDescription ?: null, 'date' => today(), 'account_id' => $accountId, 'status' => 'pending', 'requested_by' => (int)($_SESSION['user_id'] ?? 0), 'created_at' => now_local()]);
+            }
             Approvals::create('payroll_payment', 'payroll_payments', $payId, $amount, 'Salary ' . date_display($p['period_start']) . ' → ' . date_display($p['period_end']) . ' — ' . $empName . ($amount < (float)$p['net_pay'] - (float)$p['amount_paid'] - 0.004 ? ' (partial)' : ''), (int)($_SESSION['user_id'] ?? 0));
+            // Also create approval for extra payment if present
+            if ($extraAmount > 0 && $extraCategory !== '') {
+                $epCategory = in_array($extraCategory, ['bonus', 'overtime', 'incentive', 'allowance', 'other'], true) ? $extraCategory : 'other';
+                Approvals::create('payroll_extra_payment', 'payroll_extra_payments', $payId, $extraAmount, 'Extra Payment (' . ucfirst($epCategory) . ') — ' . $empName . ' for ' . date_display($p['period_start']) . ' → ' . date_display($p['period_end']), (int)($_SESSION['user_id'] ?? 0));
+            }
         });
         audit('request', 'payroll_payments', $payId, 'Salary payment of Rs ' . number_format($amount, 2) . ' submitted for approval');
         flash('success', __('Salary payment submitted — Owner/Admin must approve it before the journal posts.'));
@@ -207,7 +230,8 @@ final class PayrollController {
         if (!$p) { flash('error', __('Payslip not found.')); redirect('payroll'); }
         $deductions = db_all("SELECT d.*, CASE WHEN d.source_type='advance' THEN (SELECT notes FROM employee_advances WHERE id = d.source_id) ELSE (SELECT l.loan_no FROM loan_installments li JOIN employee_loans l ON l.id = li.loan_id WHERE li.id = d.source_id) END AS reference FROM payroll_deductions d WHERE d.payroll_id = ?", [$id]);
         $payments = db_all("SELECT pp.*, cb.name AS account FROM payroll_payments pp LEFT JOIN cash_bank_accounts cb ON cb.id = pp.account_id WHERE pp.payroll_id = ? ORDER BY pp.id", [$id]);
-        view('payroll/payslip', ['p' => $p, 'deductions' => $deductions, 'payments' => $payments, 'title' => 'Payslip — ' . $p['employee']]);
+        $extraPayments = db_all("SELECT * FROM payroll_extra_payments WHERE payroll_id = ? ORDER BY id", [$id]);
+        view('payroll/payslip', ['p' => $p, 'deductions' => $deductions, 'payments' => $payments, 'extraPayments' => $extraPayments, 'title' => 'Payslip — ' . $p['employee']]);
     }
 
     public static function payrollReverse(): void {
@@ -243,10 +267,12 @@ final class PayrollController {
         $monthEarned = (float)db_val("SELECT COALESCE(SUM(net_pay),0) FROM payroll WHERE employee_id = ? AND status <> 'reversed' AND period_start <= ? AND period_end >= ?", [$id, today(), today()]);
         $monthPaid = (float)db_val("SELECT COALESCE(SUM(am.amount),0) FROM payroll_payments am JOIN payroll p ON p.id = am.payroll_id WHERE p.employee_id = ? AND am.status = 'paid' AND am.date >= ?", [$id, date('Y-m-01')]);
         $payRows = db_all("SELECT pp.*, cb.name AS account, p.period_start, p.period_end, p.id AS payroll_id FROM payroll_payments pp JOIN payroll p ON p.id = pp.payroll_id LEFT JOIN cash_bank_accounts cb ON cb.id = pp.account_id WHERE p.employee_id = ? ORDER BY pp.date DESC, pp.id DESC LIMIT 100", [$id]);
+// Extra payments for this employee
+$extraPayRows = db_all("SELECT ep.*, cb.name AS account FROM payroll_extra_payments ep LEFT JOIN cash_bank_accounts cb ON cb.id = ep.account_id WHERE ep.payroll_id IN (SELECT id FROM payroll WHERE employee_id = ?) ORDER BY ep.date DESC, ep.id DESC", [$id]);
         $advanceOutstanding = (float)db_val("SELECT COALESCE(SUM(CASE WHEN amount > deducted THEN amount - deducted ELSE 0 END),0) FROM employee_advances WHERE employee_id = ? AND status = 'disbursed'", [$id]);
         $loanOutstanding = (float)db_val("SELECT COALESCE(SUM(outstanding),0) FROM employee_loans WHERE employee_id = ? AND status = 'active'", [$id]);
         view('payroll/employee_ledger', [
-            'emp' => $emp, 'payslips' => $payslips, 'payments' => $payRows,
+            'emp' => $emp, 'payslips' => $payslips, 'payments' => $payRows, 'extraPayments' => $extraPayRows,
             'earned' => $earned, 'paid' => $paid, 'remaining' => round(max(0, $earned - $paid), 2),
             'monthEarned' => $monthEarned, 'monthPaid' => $monthPaid,
             'advanceOutstanding' => $advanceOutstanding, 'loanOutstanding' => $loanOutstanding,

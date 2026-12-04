@@ -98,7 +98,7 @@ foreach ([[$day1, 10, 2000.0, 'a'], [$day2, 40, 8000.0, 'b']] as [$date, $qty, $
     [$code] = http_req('sales/invoices/new', [
         'csrf' => csrf('sales/invoices/new', $owner), 'idem_key' => 'e2e-rec-issue-' . $tag . '-' . $stamp,
         'salesman_id' => (string)$smId, 'date' => $date, 'payment_type' => 'cash',
-        'items' => ['product_id' => [$pid], 'qty' => [(string)$qty], 'price' => ['999'], 'discount' => ['0'], 'tax_rate' => ['0'], 'bonus_qty' => ['0']],
+        'items' => ['product_id' => [$pid], 'qty' => [(string)$qty], 'price' => ['999'], 'discount' => ['0'],  'bonus_qty' => ['0']],
         'discount' => '0',
     ], $owner);
     $issue = one("SELECT * FROM salesman_issues WHERE salesman_id = ? AND issue_type = 'credit_issue' ORDER BY id DESC LIMIT 1", [$smId]);

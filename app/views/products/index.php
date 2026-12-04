@@ -8,7 +8,7 @@
   <?php if (Auth::can('products.create')): ?><a class="btn btn-outline" href="<?= e(url('products/categories')) ?>"><?= __('Categories') ?></a><a class="btn btn-primary" href="<?= e(url('products/new')) ?>"><?= __('+ New Product') ?></a><?php endif; ?>
 </form>
 <div class="panel"><div class="table-wrap"><table class="tbl">
-  <thead><tr><th><?= __('SKU') ?></th><th><?= __('Name') ?></th><th><?= __('Category') ?></th><th><?= __('Kind') ?></th><th class="num"><?= __('On Hand') ?></th><th class="num"><?= __('Purchase') ?></th><th class="num"><?= __('Sale') ?></th><th><?= __('Tax %') ?></th><th><?= __('Status') ?></th><th></th></tr></thead>
+  <thead><tr><th><?= __('SKU') ?></th><th><?= __('Name') ?></th><th><?= __('Category') ?></th><th><?= __('Kind') ?></th><th class="num"><?= __('On Hand') ?></th><th class="num"><?= __('Purchase') ?></th><th class="num"><?= __('Sale') ?></th><th><?= __('Status') ?></th><th></th></tr></thead>
   <tbody><?php foreach ($p['rows'] as $r): ?>
     <tr><td class="mono"><?= e($r['sku']) ?></td><td><?= e($r['name']) ?></td><td><?= e($r['category'] ?? '—') ?></td>
         <td><span class="badge gray"><?= e($r['kind']) ?></span></td>

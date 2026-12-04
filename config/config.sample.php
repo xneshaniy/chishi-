@@ -16,7 +16,7 @@ return [
     ],
 
     'app' => [
-        'name'      => 'JUSTI NUMBER ONE ERP',
+        'name'      => 'Private Limited Company',
         'company'   => 'Chishti Tobacco Company',
         'env'       => 'production',        // production | development
         'debug'     => false,               // true only on staging — NEVER on live site
@@ -34,7 +34,7 @@ return [
     'allow_negative_stock' => false,
 
     // Default output tax rate (%) for new products/invoices — adjust per FBR rules
-    'default_tax_rate' => 18.0,
+    
 
     'session' => [
         'name'     => 'CTC_ERP_SESS',

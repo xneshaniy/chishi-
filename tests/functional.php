@@ -32,7 +32,7 @@ function ok(bool $cond, string $name): void {
 function approx($a, $b, $eps = 0.01): bool { return abs(((float)$a) - ((float)$b)) <= $eps; }
 
 function mkProduct(string $sku, string $name, float $purchase, float $sale, string $kind = 'finished'): int {
-    return db_insert('products', ['sku' => $sku, 'name' => $name, 'kind' => $kind, 'purchase_price' => $purchase, 'sale_price' => $sale, 'tax_rate' => 18, 'reorder_level' => 2, 'is_active' => 1, 'created_at' => now_local()]);
+    return db_insert('products', ['sku' => $sku, 'name' => $name, 'kind' => $kind, 'purchase_price' => $purchase, 'sale_price' => $sale, 'reorder_level' => 2, 'is_active' => 1, 'created_at' => now_local()]);
 }
 
 $whMain = (int)db_val("SELECT id FROM warehouses WHERE code = 'WH-MAIN'");
@@ -47,7 +47,7 @@ $cust2Id = db_insert('customers', ['code' => 'CUST-002', 'name' => 'Cash Custome
 
 echo "\n=== 1 · Purchase (GRN): stock in, journal balanced, AP posted ===\n";
 $piId = db_insert('purchase_invoices', ['invoice_no' => 'TMP-1', 'supplier_id' => $supId, 'date' => today(), 'payment_type' => 'credit', 'warehouse_id' => $whMain, 'subtotal' => 160000, 'discount' => 0, 'tax' => 28800, 'total' => 188800, 'status' => 'posted', 'created_at' => now_local()]);
-db_insert('purchase_items', ['invoice_id' => $piId, 'product_id' => $rm, 'qty' => 200, 'unit_cost' => 800, 'discount' => 0, 'tax_rate' => 18, 'tax_amount' => 28800, 'line_total' => 188800]);
+db_insert('purchase_items', ['invoice_id' => $piId, 'product_id' => $rm, 'qty' => 200, 'unit_cost' => 800, 'discount' => 0, 'line_total' => 188800]);
 Posting::postPurchaseInvoice($piId);
 ok(approx(Inventory::balance($rm, $whMain), 200), 'raw material stock = 200 kg after purchase');
 $piNo = db_val('SELECT invoice_no FROM purchase_invoices WHERE id = ?', [$piId]);
@@ -84,7 +84,7 @@ ok(approx(Inventory::avgCost($fg, $whMain), 160.0, 0.01), 'FG unit cost = (2kg �
 
 echo "\n=== 3 · Cash sale posts revenue, COGS, inventory, and balances ===\n";
 $siId = db_insert('sales_invoices', ['invoice_no' => 'TMP-2', 'customer_id' => $cust2Id, 'warehouse_id' => $whMain, 'date' => today(), 'payment_type' => 'cash', 'subtotal' => 7200, 'discount' => 0, 'tax' => 1296, 'total' => 8496, 'status' => 'posted', 'created_at' => now_local()]);
-db_insert('sales_invoice_items', ['invoice_id' => $siId, 'product_id' => $fg, 'qty' => 10, 'unit_price' => 720, 'discount' => 0, 'tax_rate' => 18, 'tax_amount' => 1296, 'line_total' => 8496, 'net_before_tax' => 7200, 'is_bonus' => 0, 'cost_price' => 0, 'cost_total' => 0]);
+db_insert('sales_invoice_items', ['invoice_id' => $siId, 'product_id' => $fg, 'qty' => 10, 'unit_price' => 720, 'discount' => 0, 'line_total' => 8496, 'net_before_tax' => 7200, 'is_bonus' => 0, 'cost_price' => 0, 'cost_total' => 0]);
 Posting::postSalesInvoice($siId);
 $tb = Accounting::trialBalance();
 ok($tb['balanced'], 'trial balance balanced after cash sale');

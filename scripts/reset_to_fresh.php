@@ -54,6 +54,8 @@ try {
         'maintenance_parts',
         'maintenance_records',
         'notifications',
+        'offline_devices',
+        'offline_sync_entries',
         'other_income',
         'payments',
         'payroll',

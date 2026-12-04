@@ -61,19 +61,26 @@ final class Payroll {
         if ($frequency !== null && !in_array($frequency, ['monthly', 'weekly'], true)) {
             throw new RuntimeException(__('Invalid frequency.'));
         }
-        if ($employeeIds === null && $frequency === null && db_val('SELECT 1 FROM payroll WHERE period_start = ? AND period_end = ? LIMIT 1', [$from, $to])) {
-            throw new RuntimeException(__('Payroll already generated for this period. Reverse it first.'));
+        // Per-employee duplicate prevention: never generate twice for the same (employee, period_start, period_end).
+        // Check once up front so we can report which employees are already generated.
+        $alreadyGenerated = [];
+        foreach (db_all('SELECT employee_id, period_start, period_end, status FROM payroll WHERE period_start = ? AND period_end = ?', [$from, $to]) as $row) {
+            $alreadyGenerated[(int)$row['employee_id']] = $row['status'];
         }
         if ($employeeIds) {
             foreach ($employeeIds as $eid) {
-                foreach (db_all('SELECT id FROM payroll WHERE employee_id = ? AND period_start = ? AND status = ?', [$eid, $from, 'draft']) as $row) {
-                    self::releaseDeductions((int)$row['id']);
-                    db_exec('DELETE FROM payroll WHERE id = ?', [(int)$row['id']]);
+                if (isset($alreadyGenerated[(int)$eid])) {
+                    // If a draft exists for this exact period, recreate it; otherwise skip (already paid/pending/reversed).
+                    foreach (db_all('SELECT id FROM payroll WHERE employee_id = ? AND period_start = ? AND period_end = ? AND status = ?', [(int)$eid, $from, $to, 'draft']) as $row) {
+                        self::releaseDeductions((int)$row['id']);
+                        db_exec('DELETE FROM payroll WHERE id = ?', [(int)$row['id']]);
+                    }
+                    unset($alreadyGenerated[(int)$eid]);
                 }
             }
         }
         $created = 0;
-        Database::transaction(function () use ($from, $to, $userId, $employeeIds, $frequency, &$created) {
+        Database::transaction(function () use ($from, $to, $userId, $employeeIds, $frequency, $alreadyGenerated, &$created) {
             $sql = 'SELECT * FROM employees WHERE is_active = 1';
             $params = [];
             if ($frequency !== null) {
@@ -85,15 +92,10 @@ final class Payroll {
                 $sql .= " AND id IN ($marks)";
                 $params = array_merge($params, array_map('intval', $employeeIds));
             }
-            // Per-employee idempotency: skip employees already having a draft payslip for this period
-            // (needed when generating monthly and weekly separately)
-            $existing = [];
-            foreach (db_all('SELECT employee_id FROM payroll WHERE period_start = ?', [$from]) as $row) {
-                $existing[(int)$row['employee_id']] = true;
-            }
             foreach (db_all($sql, $params) as $emp) {
                 $empId = (int)$emp['id'];
-                if (isset($existing[$empId])) continue;
+                // Skip employees who already have a payslip for this exact period (paid, pending, reversed, etc.)
+                if (isset($alreadyGenerated[$empId])) continue;
                 $calc = self::compute($emp, $from, $to);
                 $basic = $calc['basic']; $overtime = $calc['overtime'];
 

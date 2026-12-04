@@ -76,7 +76,7 @@ if (!$installed && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST['
             seed_base($pdo);
             // 3) Owner account
             $hash = password_hash($adminPass, PASSWORD_DEFAULT);
-            $ins = $pdo->prepare('INSERT INTO users (username, full_name, password_hash, is_active, created_at) VALUES (?,?,?,1,?)');
+            $ins = $pdo->prepare('INSERT INTO users (username, full_name, password_hash, is_active, force_password_change, created_at) VALUES (?,?,?,1,1,?)');
             $ins->execute([$adminUser, $adminName ?: $adminUser, $hash, date('Y-m-d H:i:s')]);
             $uid = (int)$pdo->lastInsertId();
             $ownerRoleId = (int)$pdo->query("SELECT id FROM roles WHERE code = 'owner'")->fetchColumn();
@@ -166,8 +166,8 @@ $reqs = [
         <div style="grid-column:1/-1"><label class="f">Company Name</label><input class="f" name="company" value="Chishti Tobacco Company"></div>
         <div><label class="f">Owner Full Name *</label><input class="f" name="admin_name" value="Naveed" required></div>
         <div><label class="f">Owner Username *</label><input class="f" name="admin_username" value="naveed" required></div>
-        <div><label class="f">Owner Password * (min 8)</label><input class="f" name="admin_password" type="password" value="naveed@1234" required autocomplete="new-password"></div>
-        <div><label class="f">Confirm Password *</label><input class="f" name="admin_password_confirm" type="password" value="naveed@1234" required autocomplete="new-password"></div>
+        <div><label class="f">Owner Password * (min 8)</label><input class="f" name="admin_password" type="password" required autocomplete="new-password" placeholder="Choose a strong password"></div>
+        <div><label class="f">Confirm Password *</label><input class="f" name="admin_password_confirm" type="password" required autocomplete="new-password" placeholder="Re-enter the password"></div>
         <div style="grid-column:1/-1"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="https" checked> Site uses HTTPS (recommended — required for secure cookies)</label></div>
       </div>
       <div class="mt"></div>

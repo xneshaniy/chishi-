@@ -32,7 +32,7 @@ $attendanceBase = max(0, (int)($att['present'] ?? 0) + (int)($att['half_day'] ??
         <input type="hidden" name="id" value="<?= (int)$employee['id'] ?>">
         <button class="btn <?= $employee['is_active'] ? 'btn-outline' : 'btn-dark' ?> btn-sm" type="submit"><?= $employee['is_active'] ? __('Deactivate') : __('Activate') ?></button>
       </form>
-      <button class="btn btn-danger btn-sm" type="button" onclick="openMarkLeftModal('employees', <?= (int)$employee['id'] ?>, '<?= e(addslashes($employee['name'])) ?>')">🚪 <?= __('Left / Mark Departed / Left') ?></button>
+      <button class="btn btn-danger btn-sm" type="button" onclick="openMarkLeftModal('employees', <?= (int)$employee['id'] ?>, '<?= e(addslashes($employee['name'])) ?>', 'employees')">🗑 <?= __('Mark as Left / Delete (ملازمت ختم)') ?></button>
       <?php endif; ?>
       <a class="btn btn-outline btn-sm" href="<?= e(url('employees')) ?>"><?= __('All Employees') ?></a>
     </div>
@@ -246,42 +246,4 @@ $attendanceBase = max(0, (int)($att['present'] ?? 0) + (int)($att['half_day'] ??
 <?php endif; ?>
 <script>if (window.initPhotoPreview) initPhotoPreview('photoInput', 'photoPreview', 'photoAvatar');</script>
 
-<!-- Mark as Left / Archive Modal -->
-<div id="markLeftModal" class="erp-modal-overlay no-print" hidden style="display:none;position:fixed;inset:0;background:rgba(10,20,13,.55);z-index:999;align-items:center;justify-content:center">
-  <div class="panel" style="width:100%;max-width:440px;margin:auto;box-shadow:0 10px 25px rgba(0,0,0,.25);background:#fff;border-radius:12px;padding:22px">
-    <h3 style="margin-top:0;color:#991b1b">🚪 <?= __('Mark as Left / Mark Departed / Left') ?></h3>
-    <p class="muted" style="font-size:13px;margin-bottom:14px"><?= __('Record departure of ') ?><strong id="leftTargetName"></strong><?= __('. This will safely remove them from the active list and preserve their full historical record in the Records archive.') ?></p>
-    <form method="post" action="<?= e(url('records/mark-left')) ?>">
-      <?= csrf_field() ?>
-      <input type="hidden" name="type" id="leftTargetType" value="employees">
-      <input type="hidden" name="id" id="leftTargetId" value="">
-      <div style="margin-bottom:12px">
-        <label class="f" style="font-weight:600;margin-bottom:4px"><?= __('Leaving Date *') ?></label>
-        <input class="f" type="date" name="left_date" value="<?= today() ?>" required>
-      </div>
-      <div style="margin-bottom:16px">
-        <label class="f" style="font-weight:600;margin-bottom:4px"><?= __('Leaving Reason *') ?></label>
-        <input class="f" type="text" name="reason" required placeholder="<?= e(__('e.g. Resigned / Left job / Contract Ended')) ?>">
-      </div>
-      <div class="btn-group" style="display:flex;gap:10px;justify-content:flex-end">
-        <button type="button" class="btn btn-outline" onclick="closeMarkLeftModal()"><?= __('Cancel') ?></button>
-        <button type="submit" class="btn btn-danger"><?= __('Confirm & Move to Records') ?></button>
-      </div>
-    </form>
-  </div>
-</div>
-<script>
-function openMarkLeftModal(type, id, name) {
-  var modal = document.getElementById('markLeftModal');
-  document.getElementById('leftTargetType').value = type;
-  document.getElementById('leftTargetId').value = id;
-  document.getElementById('leftTargetName').textContent = name;
-  modal.style.display = 'flex';
-  modal.hidden = false;
-}
-function closeMarkLeftModal() {
-  var modal = document.getElementById('markLeftModal');
-  modal.style.display = 'none';
-  modal.hidden = true;
-}
-</script>
+<?php $markLeftReturn = 'employees'; require __DIR__ . '/../partials/mark_left_modal.php'; ?>

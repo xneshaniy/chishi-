@@ -47,7 +47,7 @@
   <div style="text-align:center;min-width:150px;border-top:1px solid var(--charcoal);padding-top:6px"><?= __('Salesman signature') ?></div>
   <div style="text-align:center;min-width:150px;border-top:1px solid var(--charcoal);padding-top:6px"><?= __('Manager') ?></div>
 </div>
-<p class="help"><?= __('Status:') ?><?= strtoupper(e($p['status'])) ?><?= !empty($p['journal_entry_id']) ? ' · ' . __('Journal posted') : '' ?><?= __(' · Generated') ?> <?= dt_display(now_local()) ?><?= __(' · Software: JUSTI NUMBER ONE ERP') ?></p>
+<p class="help"><?= __('Status:') ?><?= strtoupper(e($p['status'])) ?><?= !empty($p['journal_entry_id']) ? ' · ' . __('Journal posted') : '' ?><?= __(' · Generated') ?> <?= dt_display(now_local()) ?></p>
 </div>
 <div class="btn-group no-print mt">
   <button class="btn btn-dark" onclick="window.print()"><?= __('🖨 Print / Save as PDF') ?></button>

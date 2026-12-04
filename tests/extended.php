@@ -46,7 +46,7 @@ $mgrId = mkUser('mgr1', 'Mgr@1234x', 'manager');
 $smUserId = mkUser('van1', 'Van@1234x', 'salesman');
 
 // Products
-$fg = db_insert('products', ['sku' => 'FG-10S', 'name' => 'JUSTI 10s', 'kind' => 'finished', 'purchase_price' => 100, 'sale_price' => 150, 'issue_rate' => 10, 'min_price' => 12, 'tax_rate' => 0, 'is_active' => 1, 'created_at' => now_local()]);
+$fg = db_insert('products', ['sku' => 'FG-10S', 'name' => 'JUSTI 10s', 'kind' => 'finished', 'purchase_price' => 100, 'sale_price' => 150, 'issue_rate' => 10, 'min_price' => 12, 'is_active' => 1, 'created_at' => now_local()]);
 
 // Seed finished goods with zero-cost receipts for two lots? Use controlled cost 2.00
 Inventory::receive($fg, $whMain, 250, 2.00, 'opening', 'test', null);
@@ -85,7 +85,7 @@ echo "\n=== C · Sales at Rs.9 when issue rate is Rs.10 — discount/loss report
 $vanCustId = db_insert('customers', ['code' => 'CUST-SM', 'name' => 'Van Customer', 'salesman_id' => $smId, 'is_active' => 1, 'created_at' => now_local()]);
 db_insert('salesman_customers', ['salesman_id' => $smId, 'customer_id' => $vanCustId]);
 $invId = db_insert('sales_invoices', ['invoice_no' => 'TMP-EXT-C', 'customer_id' => $vanCustId, 'salesman_id' => $smId, 'warehouse_id' => $smWh, 'date' => $today, 'payment_type' => 'cash', 'subtotal' => 180, 'discount' => 0, 'tax' => 0, 'total' => 180, 'status' => 'posted', 'created_at' => now_local()]);
-db_insert('sales_invoice_items', ['invoice_id' => $invId, 'product_id' => $fg, 'qty' => 20, 'unit_price' => 9, 'discount' => 0, 'tax_rate' => 0, 'tax_amount' => 0, 'line_total' => 180, 'net_before_tax' => 180, 'is_bonus' => 0, 'cost_price' => 0, 'cost_total' => 0]);
+db_insert('sales_invoice_items', ['invoice_id' => $invId, 'product_id' => $fg, 'qty' => 20, 'unit_price' => 9, 'discount' => 0, 'line_total' => 180, 'net_before_tax' => 180, 'is_bonus' => 0, 'cost_price' => 0, 'cost_total' => 0]);
 Posting::postSalesInvoice($invId);
 $diff = (float)db_val("SELECT COALESCE(SUM((p.issue_rate - ii.unit_price) * ii.qty),0) FROM sales_invoice_items ii JOIN sales_invoices i ON i.id = ii.invoice_id JOIN products p ON p.id = ii.product_id WHERE i.status='posted' AND p.issue_rate > 0 AND i.id = ?", [$invId]);
 ok(approx($diff, 20), 'price difference report computes Rs 1 × 20 units = Rs 20 below-issue difference');
@@ -95,7 +95,7 @@ echo "\n=== D · Below-minimum price invoice requires Owner/Admin approval ===\n
 $minProd = db_insert('products', ['sku' => 'MIN-1', 'name' => 'Min Price Widget', 'kind' => 'finished', 'purchase_price' => 10, 'sale_price' => 100, 'issue_rate' => 0, 'min_price' => 50, 'tax_rate' => 0, 'is_active' => 1, 'created_at' => now_local()]);
 Inventory::receive($minProd, $whMain, 10, 10, 'opening', 'test', null);
 $lowInvId = db_insert('sales_invoices', ['invoice_no' => 'TMP-EXT-D', 'customer_id' => $custId, 'warehouse_id' => $whMain, 'date' => $today, 'payment_type' => 'cash', 'subtotal' => 200, 'discount' => 0, 'tax' => 0, 'total' => 200, 'status' => 'pending', 'created_at' => now_local()]);
-db_insert('sales_invoice_items', ['invoice_id' => $lowInvId, 'product_id' => $minProd, 'qty' => 5, 'unit_price' => 40, 'discount' => 0, 'tax_rate' => 0, 'tax_amount' => 0, 'line_total' => 200, 'net_before_tax' => 200, 'is_bonus' => 0, 'cost_price' => 0, 'cost_total' => 0]);
+db_insert('sales_invoice_items', ['invoice_id' => $lowInvId, 'product_id' => $minProd, 'qty' => 5, 'unit_price' => 40, 'discount' => 0, 'line_total' => 200, 'net_before_tax' => 200, 'is_bonus' => 0, 'cost_price' => 0, 'cost_total' => 0]);
 Approvals::create('discount', 'sales_invoices', (int)$lowInvId, 200, 'Below-minimum selling price', $accId);
 $stockBefore = (float)Inventory::balance($minProd, $whMain);
 $journalBefore = (int)db_val('SELECT COUNT(*) FROM journal_entries');

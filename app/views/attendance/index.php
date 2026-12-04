@@ -1,4 +1,5 @@
 <?php $title = __('Attendance'); ?>
+<?php partial('partials/approval_notice', ['noticeKey' => 'Manager daily work approval notice']); ?>
 <div class="simple-hero no-print" style="padding:14px 18px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
   <div class="greet"><div><span style="font-size:22px;font-weight:800"><?= __('Attendance') ?></span><br><small><?= date_display($date) ?> · <?= __('everyone registered (salesmen, labour, employees)') ?></small></div></div>
   <div class="btn-group">

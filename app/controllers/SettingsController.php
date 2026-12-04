@@ -327,7 +327,7 @@ final class SettingsController {
     public static function changePassword(): void {
         $userId = (int)($_SESSION['user_id'] ?? 0);
         if (!$userId) { redirect('auth/login'); }
-        $user = db_one('SELECT id, username, full_name, password_hash, temp_password FROM users WHERE id = ?', [$userId]);
+        $user = db_one('SELECT id, username, full_name, password_hash FROM users WHERE id = ?', [$userId]);
         if (!$user) { flash('error', __('User not found.')); redirect('auth/login'); }
 
         if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
@@ -352,10 +352,9 @@ final class SettingsController {
                 redirect('settings/password');
             }
 
-            // Update user password and plaintext temp_password so admin can see current password
-            db_exec('UPDATE users SET password_hash = ?, temp_password = ?, force_password_change = 0 WHERE id = ?', [
+            // Store only a password hash — never a plaintext copy.
+            db_exec('UPDATE users SET password_hash = ?, temp_password = NULL, force_password_change = 0 WHERE id = ?', [
                 password_hash($newPassword, PASSWORD_DEFAULT),
-                $newPassword,
                 $userId
             ]);
             audit('update', 'users', $userId, 'User changed their password');

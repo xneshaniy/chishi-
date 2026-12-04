@@ -105,7 +105,9 @@ final class PurchaseController {
                     $assignedProds = $_POST['product_ids'] ?? [];
                     foreach ($assignedProds as $pid) {
                         if ((int)$pid > 0) {
-                            db_exec("INSERT IGNORE INTO supplier_products (supplier_id, product_id) VALUES (?, ?)", [$newSupId, (int)$pid]);
+                            if (!db_val('SELECT 1 FROM supplier_products WHERE supplier_id = ? AND product_id = ?', [$newSupId, (int)$pid])) {
+                                db_insert('supplier_products', ['supplier_id' => $newSupId, 'product_id' => (int)$pid]);
+                            }
                         }
                     }
                     flash('success', __('Supplier added successfully with assigned products.'));
@@ -117,7 +119,9 @@ final class PurchaseController {
                     $assignedProds = $_POST['product_ids'] ?? [];
                     foreach ($assignedProds as $pid) {
                         if ((int)$pid > 0) {
-                            db_exec("INSERT IGNORE INTO supplier_products (supplier_id, product_id) VALUES (?, ?)", [$supId, (int)$pid]);
+                            if (!db_val('SELECT 1 FROM supplier_products WHERE supplier_id = ? AND product_id = ?', [$supId, (int)$pid])) {
+                                db_insert('supplier_products', ['supplier_id' => $supId, 'product_id' => (int)$pid]);
+                            }
                         }
                     }
                     flash('success', __('Supplier products updated successfully.'));
@@ -129,7 +133,9 @@ final class PurchaseController {
                 $count = 0;
                 foreach ($assignedProds as $pid) {
                     if ((int)$pid > 0 && $supId > 0) {
-                        db_exec("INSERT IGNORE INTO supplier_products (supplier_id, product_id) VALUES (?, ?)", [$supId, (int)$pid]);
+                        if (!db_val('SELECT 1 FROM supplier_products WHERE supplier_id = ? AND product_id = ?', [$supId, (int)$pid])) {
+                            db_insert('supplier_products', ['supplier_id' => $supId, 'product_id' => (int)$pid]);
+                        }
                         $count++;
                     }
                 }
@@ -169,7 +175,9 @@ final class PurchaseController {
                     if (!empty($_POST['supplier_id'])) $supIds[] = $_POST['supplier_id'];
                     foreach ($supIds as $sid) {
                         if ((int)$sid > 0) {
-                            db_exec("INSERT IGNORE INTO supplier_products (supplier_id, product_id) VALUES (?, ?)", [(int)$sid, $newPid]);
+                            if (!db_val('SELECT 1 FROM supplier_products WHERE supplier_id = ? AND product_id = ?', [(int)$sid, $newPid])) {
+                                db_insert('supplier_products', ['supplier_id' => (int)$sid, 'product_id' => $newPid]);
+                            }
                         }
                     }
                     flash('success', __('Raw material product created successfully.'));
@@ -224,7 +232,7 @@ final class PurchaseController {
             $params[] = "%$q%";
         }
 
-        $sql = "SELECT pi.id, pi.date, pi.payment_type, pi.payment_status, pi.amount_paid, pi.status,
+        $sql = "SELECT pi.id, pi.invoice_no, pi.supplier_id, pi.total, pi.date, pi.payment_type, pi.payment_status, pi.amount_paid, pi.status,
                        s.name AS supplier,
                        p.name AS product, p.kind,
                        ii.qty, ii.unit_short, ii.qty_kg, ii.unit_cost, ii.line_total
@@ -241,8 +249,8 @@ final class PurchaseController {
         // All rows for Summary tab (no pagination)
         $allRows = db_all($sql, $params);
 
-        // Compute totals from all rows
-        $totQtyKg = 0.0; $totValue = 0.0; $totPaid = 0.0;
+        // Compute totals from all rows. `amount_paid` is invoice-level, so count it once per purchase invoice.
+        $totQtyKg = 0.0; $totValue = 0.0; $totPaid = 0.0; $paidInvoiceSeen = [];
         foreach ($allRows as &$r) {
             $r['qty']        = (float)$r['qty'];
             $r['qty_kg']     = (float)($r['qty_kg'] ?? 0);
@@ -252,7 +260,10 @@ final class PurchaseController {
             $kg = $r['qty_kg'] > 0.0009 ? $r['qty_kg'] : UnitConverter::toKg($r['qty'], $r['unit_short']);
             $totQtyKg += $kg;
             $totValue += $r['line_total'];
-            $totPaid  += $r['amount_paid'];
+            if (!isset($paidInvoiceSeen[(int)$r['id']])) {
+                $totPaid += $r['amount_paid'];
+                $paidInvoiceSeen[(int)$r['id']] = true;
+            }
         }
         unset($r);
 
@@ -290,10 +301,14 @@ final class PurchaseController {
         unset($sr);
 
         // Suppliers & associated products (Tab: suppliers)
+        // GROUP_CONCAT separator syntax differs between MySQL and SQLite.
+        $isMysql = db()->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql';
+        $nameConcat = $isMysql ? "GROUP_CONCAT(p.name SEPARATOR '||')" : "GROUP_CONCAT(p.name, '||')";
+        $idConcat   = $isMysql ? "GROUP_CONCAT(p.id SEPARATOR ',')" : "GROUP_CONCAT(p.id, ',')";
         $suppliersList = db_all("SELECT s.*,
                                        COUNT(DISTINCT sp.product_id) AS prod_count,
-                                       GROUP_CONCAT(p.name SEPARATOR '||') AS product_names,
-                                       GROUP_CONCAT(p.id SEPARATOR ',') AS product_ids
+                                       $nameConcat AS product_names,
+                                       $idConcat AS product_ids
                                 FROM suppliers s
                                 LEFT JOIN supplier_products sp ON sp.supplier_id = s.id
                                 LEFT JOIN products p ON p.id = sp.product_id AND p.is_active = 1
@@ -418,7 +433,7 @@ final class PurchaseController {
             $qtys = $_POST['items']['qty'] ?? [];
             $costs = $_POST['items']['cost'] ?? [];
             $lineTotals = $_POST['items']['line_total'] ?? [];
-            $taxRates = $_POST['items']['tax_rate'] ?? [];
+            
             $bonuses = $_POST['items']['is_bonus'] ?? [];
             $units = $_POST['items']['unit'] ?? [];
             $items = [];
@@ -433,8 +448,9 @@ final class PurchaseController {
                 if ($isBonus) { $cost = 0.0; $taxRate = 0.0; } // supplier bonus goods never raise the payable
                 if (!$pid || $q <= 0) continue;
                 $prodKind = (string)db_val('SELECT kind FROM products WHERE id = ?', [$pid]);
-                // Manager cannot purchase raw materials at all — not even for approval
-                if (!is_owner_or_admin() && in_array($prodKind, ['raw', 'packaging'], true)) {
+                // Manager cannot post raw materials directly; CreatePolicy validates the same
+                // controller with a rollback and queues the request for Owner/Admin approval.
+                if (!is_owner_or_admin() && !CreatePolicy::isValidating() && in_array($prodKind, ['raw', 'packaging'], true)) {
                     flash('error', __('Raw material purchases are Owner/Admin-only.'));
                     redirect($isRaw ? 'purchase/invoices/new?raw=1' : 'purchase/invoices/new');
                 }
@@ -450,7 +466,7 @@ final class PurchaseController {
                 $tax = round($net * $taxRate / 100, 2);
                 $lineTotal = $net + $tax;
                 $subtotal += $net; $taxTotal += $tax;
-                $items[] = ['product_id' => $pid, 'qty' => $q, 'unit_short' => $unitShort, 'qty_kg' => $qtyKg, 'cost' => $cost, 'tax_rate' => $taxRate, 'tax_amount' => $tax, 'line_total' => $lineTotal, 'is_bonus' => $isBonus];
+                $items[] = ['product_id' => $pid, 'qty' => $q, 'unit_short' => $unitShort, 'qty_kg' => $qtyKg, 'cost' => $cost, 'line_total' => $lineTotal, 'is_bonus' => $isBonus];
             }
             if (!$supplierId || !$warehouseId || !$items) {
                 flash('error', __('Supplier, warehouse and at least one item are required.'));
@@ -494,7 +510,7 @@ final class PurchaseController {
                         'created_by' => $_SESSION['user_id'] ?? null, 'created_at' => now_local(),
                     ]);
                     foreach ($items as $it) {
-                        db_insert('purchase_items', ['invoice_id' => $invoiceId, 'product_id' => $it['product_id'], 'qty' => $it['qty'], 'unit_short' => $it['unit_short'], 'qty_kg' => $it['qty_kg'], 'unit_cost' => $it['cost'], 'discount' => 0, 'tax_rate' => $it['tax_rate'], 'tax_amount' => $it['tax_amount'], 'line_total' => $it['line_total'], 'is_bonus' => $it['is_bonus']]);
+                        db_insert('purchase_items', ['invoice_id' => $invoiceId, 'product_id' => $it['product_id'], 'qty' => $it['qty'], 'unit_short' => $it['unit_short'], 'qty_kg' => $it['qty_kg'], 'unit_cost' => $it['cost'], 'discount' => 0, 'line_total' => $it['line_total'], 'is_bonus' => $it['is_bonus']]);
                     }
                     if (!$isAdmin) {
                         Approvals::create('purchase_invoice', 'purchase_invoices', (int)$invoiceId, $total, 'Purchase / GRN from ' . db_val('SELECT name FROM suppliers WHERE id = ?', [$supplierId]), (int)($_SESSION['user_id'] ?? 0));

@@ -9,7 +9,7 @@
 </div>
 <div class="simple-hero no-print" style="padding:14px 20px;margin-bottom:12px">
   <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap;justify-content:space-between">
-    <div><span style="font-size:22px;font-weight:800"><?= e($loan['person_name']) ?></span><br><small class="muted"><?= __('Loan') ?> <?= e($loan['loan_no']) ?> · <?= __('Recorded by') ?>: <?= e($loan['created_by_name'] ?? '—') ?></small></div>
+    <div><span style="font-size:22px;font-weight:800"><?= e($loan['person_name']) ?></span><br><small style="color:#cfe6d4"><?= __('Loan') ?> <?= e($loan['loan_no']) ?> · <?= __('Recorded by') ?>: <?= e($loan['created_by_name'] ?? '—') ?></small></div>
     <span class="badge <?= $badge ?>" style="font-size:14px;padding:6px 14px"><?= e(strtoupper($lbl)) ?></span>
   </div>
 </div>
@@ -28,21 +28,21 @@
 
 <?php if ($loan['status'] !== 'cancelled' && $loan['remaining_amount'] > 0.004): ?>
 <div class="panel" style="margin-top:12px;border:1px solid #bfdbfe;background:#f8faff">
-  <h2 style="margin-top:0"><?= __('Record Return / Record Repayment') ?></h2>
+  <h2 style="margin-top:0"><?= __('Record Return / Repayment') ?></h2>
   <p class="help"><?= __('Partial repayments allowed. Amount is deposited into the selected cash or bank account.') ?></p>
   <?php if (Auth::can('personal_loans.manage')): ?>
   <form method="post" action="<?= e(url('personal-loans/' . (int)$loan['id'] . '/repay')) ?>" class="form-grid"><?= csrf_field() ?>
-    <div><label class="f"><?= __('Repayment Date *') ?></label><input class="f" type="date" name="repayment_date" required value="<?= e(today()) ?>"></div>
-    <div><label class="f"><?= __('Amount Received *') ?></label><input class="f num" type="number" step="0.01" min="0.01" max="<?= e((string)$loan['remaining_amount']) ?>" name="amount" required placeholder="<?= e(number_format((float)$loan['remaining_amount'], 2)) ?>" style="font-size:16px;font-weight:700;color:#15803d"></div>
+    <div><label class="f"><?= __('Repayment Date') ?> *</label><input class="f" type="date" name="repayment_date" required value="<?= e(today()) ?>"></div>
+    <div><label class="f"><?= __('Amount Received') ?> *</label><input class="f num" type="number" step="0.01" min="0.01" max="<?= e((string)$loan['remaining_amount']) ?>" name="amount" required placeholder="<?= e(number_format((float)$loan['remaining_amount'], 2)) ?>" style="font-size:16px;font-weight:700;color:#15803d"></div>
     <div>
-      <label class="f"><?= __('Deposit To Account *') ?></label>
+      <label class="f"><?= __('Deposit To Account') ?> *</label>
       <select class="f" name="account_id" required>
         <?php foreach (($accounts ?? []) as $a): ?>
           <option value="<?= (int)$a['id'] ?>"><?= e($a['name']) ?> (<?= strtoupper(e($a['type'])) ?>)</option>
         <?php endforeach; ?>
       </select>
     </div>
-    <div><label class="f"><?= __('Payment Note') ?></label><input class="f" name="note" placeholder="<?= e(__('e.g. Cash / online transfer')) ?>"></div>
+    <div><label class="f"><?= __('Payment Note') ?></label><input class="f" name="note" placeholder="<?= e(__('e.g. Cash / online bank transfer')) ?>"></div>
     <div class="span-2"><button class="btn btn-primary" type="submit"><?= __('Save Repayment — Remaining') ?> <?= money($loan['remaining_amount']) ?> →</button></div>
   </form>
   <?php else: ?><p class="muted"><?= __('You can view this loan but cannot record repayments.') ?></p><?php endif; ?>

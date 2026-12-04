@@ -41,12 +41,13 @@
   <?php if ($deductions): ?><div class="table-wrap mt"><h3 class="help" style="font-size:12px;text-transform:uppercase"><?= __('Deduction References') ?></h3>
     <table class="tbl"><thead><tr><th><?= __('Source') ?></th><th><?= __('Reference') ?></th><th class="num"><?= __('Amount') ?></th></tr></thead>
     <tbody><?php foreach ($deductions as $d): ?><tr><td><?= e(strtoupper(str_replace('_', ' ', $d['source_type']))) ?></td><td><?= e($d['reference'] ?? '') ?></td><td class="num"><?= number_format($d['amount'], 2) ?></td></tr><?php endforeach; ?></tbody></table></div><?php endif; ?>
-  <?php $paid = (float)($p['amount_paid'] ?? 0); $rem = round(max(0, (float)$p['net_pay'] - $paid), 2); ?>
+  <?php $paid = (float)($p['amount_paid'] ?? 0); $rem = round(max(0, (float)$p['net_pay'] - $paid), 2); $extraPaid = 0; foreach ($extraPayments as $ep): $extraPaid += (float)$ep['amount']; endforeach; ?>
   <div class="table-wrap mt"><h3 class="help" style="font-size:12px;text-transform:uppercase"><?= __('Payment Status') ?></h3>
     <table class="tbl"><tbody>
-      <tr><td><?= __('Amount Paid So Far') ?></td><td class="num"><?= number_format($paid, 2) ?></td></tr>
+      <tr><td><?= __('Amount Paid So Far') ?></td><td class="num"><?= number_format($paid + $extraPaid, 2) ?></td></tr>
       <tr><td><?= __('Remaining Payable') ?></td><td class="num"><strong><?= number_format($rem, 2) ?></strong></td></tr>
       <?php if ($payments): foreach ($payments as $py): ?><tr><td><?= date_display($py['date']) ?><?= $py['status'] === 'pending' ? ' · ' . __('awaiting approval') : '' ?></td><td class="num"><?= number_format($py['amount'], 2) ?> <span class="muted">· <?= e($py['account'] ?? '') ?></span></td></tr><?php endforeach; endif; ?>
+      <?php if ($extraPayments): foreach ($extraPayments as $ep): ?><tr><td><?= date_display($ep['date']) ?> · <?= __('Extra') ?></td><td class="num"><?= number_format($ep['amount'], 2) ?> <span class="muted">· <?= e($ep['category'] ?? '') ?></span></td></tr><?php endforeach; endif; ?>
     </tbody></table></div>
   <div class="two-col mt" style="margin-top:40px">
     <div style="border-top:1px solid #555;padding-top:6px;text-align:center"><span class="help"><?= __('Employee Signature') ?></span></div>

@@ -168,13 +168,152 @@ final class AdminController {
         $id = intv(inp('id'));
         $approve = inp('decision') === 'approve';
         $note = inp('note');
+        $isEdit = (bool)db_val("SELECT 1 FROM approval_requests WHERE id = ? AND request_type = 'record_edit'", [$id]);
         try {
             [$action, $refId] = Approvals::decide($id, $approve, (string)$note, (int)($_SESSION['user_id'] ?? 0));
-            flash('success', $approve ? __('Approved — journal posted exactly once.') : __('Rejected — no balance or ledger entry was created.'));
+            if ($isEdit) {
+                flash('success', $approve ? __('Edit approved and applied.') : __('Edit rejected — no values were changed.'));
+            } else {
+                flash('success', $approve ? __('Approved — journal posted exactly once.') : __('Rejected — no balance or ledger entry was created.'));
+            }
         } catch (Throwable $e) {
             flash('error', $e->getMessage());
         }
         redirect('admin/approvals');
+    }
+
+    /** Single change ledger: every edit or new-record request, who made it and exactly what changed. */
+    public static function changes(): void {
+        EditPolicy::ensureSchema();
+        CreatePolicy::ensureSchema();
+        $isAdminArea = (($GLOBALS['AREA'] ?? null) === 'admin');
+        $baseRoute = $isAdminArea ? 'admin/changes' : 'management/changes';
+
+        $status = inp('status', 'all');
+        if (!in_array($status, ['all', 'pending', 'approved', 'rejected'], true)) $status = 'all';
+        $kind = inp('kind', 'all');
+        if (!in_array($kind, ['all', 'edit', 'create'], true)) $kind = 'all';
+        $activeTab = inp('tab', 'history');
+        if (!in_array($activeTab, ['history', 'edit-status'], true)) $activeTab = 'history';
+        $editStatus = inp('edit_status', 'all');
+        if (!in_array($editStatus, ['all', 'edited', 'not_edited'], true)) $editStatus = 'all';
+        $q = trim(inp('q'));
+
+        $editSql = "SELECT e.id, 'edit' AS kind, COALESCE(a.request_type, 'record_edit') AS request_type,
+                           e.route AS label, e.entity_id AS ref_id, u.username, u.full_name,
+                           e.requested_at, e.status, e.approval_request_id, e.proposed_changes AS payload, 0 AS amount
+                    FROM edit_change_requests e
+                    LEFT JOIN approval_requests a ON a.reference_type = 'edit_change_request' AND a.reference_id = e.id
+                    LEFT JOIN users u ON u.id = e.requested_by";
+        $createSql = "SELECT c.id, 'create' AS kind, c.request_type AS request_type,
+                             c.route AS label, c.id AS ref_id, u.username, u.full_name,
+                             c.requested_at, c.status, c.approval_request_id, c.payload, c.amount
+                      FROM create_change_requests c
+                      LEFT JOIN users u ON u.id = c.requested_by";
+        $union = $kind === 'edit' ? $editSql : ($kind === 'create' ? $createSql : $editSql . ' UNION ALL ' . $createSql);
+        $sql = 'SELECT * FROM (' . $union . ') x';
+        $where = []; $params = [];
+        if ($status !== 'all') { $where[] = 'x.status = ?'; $params[] = $status; }
+        if ($q !== '') {
+            $where[] = '(x.username LIKE ? OR x.full_name LIKE ? OR x.label LIKE ? OR x.payload LIKE ?)';
+            $params[] = "%$q%"; $params[] = "%$q%"; $params[] = "%$q%"; $params[] = "%$q%";
+        }
+        if ($where) $sql .= ' WHERE ' . implode(' AND ', $where);
+        $sql .= ' ORDER BY x.requested_at DESC, x.id DESC';
+        $p = paginate($sql, $params, intv(inp('page', 1)), 20);
+        foreach ($p['rows'] as &$row) {
+            $payload = json_decode((string)$row['payload'], true);
+            $details = [];
+            if (is_array($payload)) {
+                foreach ($payload as $field => $value) {
+                    if (in_array($field, ['csrf', 'idem_key'], true)) continue;
+                    $display = is_array($value) ? count($value) . ' ' . __('line(s)') : (string)$value;
+                    $details[] = ucwords(str_replace('_', ' ', (string)$field)) . ': ' . mb_substr($display, 0, 90);
+                }
+            }
+            $row['details'] = implode(' · ', $details);
+            $row['request_label'] = approval_label((string)$row['request_type']);
+        }
+        unset($row);
+        $editStatusSql = null;
+        $editStatusParams = [];
+        if ($activeTab === 'edit-status') {
+            $editStatusSql = "SELECT o.entity, o.entity_id, o.created_at, o.updated_at, o.source,
+                    o.created_by, cu.username AS created_username, cu.full_name AS created_name,
+                    o.updated_by, uu.username AS updated_username, uu.full_name AS updated_name,
+                    CASE WHEN EXISTS (
+                            SELECT 1 FROM edit_change_requests e
+                            WHERE e.entity = o.entity AND CAST(e.entity_id AS CHAR) = CAST(o.entity_id AS CHAR)
+                        ) OR EXISTS (
+                            SELECT 1 FROM audit_logs a
+                            WHERE a.entity = o.entity AND CAST(a.entity_id AS CHAR) = CAST(o.entity_id AS CHAR)
+                              AND a.action IN ('edit','edit_request','edit_approved','edit_rejected','record_edit')
+                        ) THEN 1 ELSE 0 END AS edited,
+                    COALESCE(
+                        (SELECT e.requested_by FROM edit_change_requests e
+                         WHERE e.entity = o.entity AND CAST(e.entity_id AS CHAR) = CAST(o.entity_id AS CHAR)
+                         ORDER BY e.requested_at DESC, e.id DESC LIMIT 1),
+                        (SELECT a.user_id FROM audit_logs a
+                         WHERE a.entity = o.entity AND CAST(a.entity_id AS CHAR) = CAST(o.entity_id AS CHAR)
+                           AND a.action IN ('edit','edit_request','edit_approved','edit_rejected','record_edit')
+                         ORDER BY a.created_at DESC, a.id DESC LIMIT 1),
+                        o.updated_by, o.created_by
+                    ) AS edited_by,
+                    COALESCE(
+                        (SELECT e.requested_at FROM edit_change_requests e
+                         WHERE e.entity = o.entity AND CAST(e.entity_id AS CHAR) = CAST(o.entity_id AS CHAR)
+                         ORDER BY e.requested_at DESC, e.id DESC LIMIT 1),
+                        (SELECT a.created_at FROM audit_logs a
+                         WHERE a.entity = o.entity AND CAST(a.entity_id AS CHAR) = CAST(o.entity_id AS CHAR)
+                           AND a.action IN ('edit','edit_request','edit_approved','edit_rejected','record_edit')
+                         ORDER BY a.created_at DESC, a.id DESC LIMIT 1),
+                        o.updated_at
+                    ) AS edited_at
+                FROM edit_record_owners o
+                LEFT JOIN users cu ON cu.id = o.created_by
+                LEFT JOIN users uu ON uu.id = o.updated_by";
+            $editStatusWhere = [];
+            if ($editStatus === 'edited') {
+                $editStatusWhere[] = "(EXISTS (
+                    SELECT 1 FROM edit_change_requests e
+                    WHERE e.entity = o.entity AND CAST(e.entity_id AS CHAR) = CAST(o.entity_id AS CHAR)
+                ) OR EXISTS (
+                    SELECT 1 FROM audit_logs a
+                    WHERE a.entity = o.entity AND CAST(a.entity_id AS CHAR) = CAST(o.entity_id AS CHAR)
+                      AND a.action IN ('edit','edit_request','edit_approved','edit_rejected','record_edit')
+                ))";
+            } elseif ($editStatus === 'not_edited') {
+                $editStatusWhere[] = "(NOT EXISTS (
+                    SELECT 1 FROM edit_change_requests e
+                    WHERE e.entity = o.entity AND CAST(e.entity_id AS CHAR) = CAST(o.entity_id AS CHAR)
+                ) AND NOT EXISTS (
+                    SELECT 1 FROM audit_logs a
+                    WHERE a.entity = o.entity AND CAST(a.entity_id AS CHAR) = CAST(o.entity_id AS CHAR)
+                      AND a.action IN ('edit','edit_request','edit_approved','edit_rejected','record_edit')
+                ))";
+            }
+            if ($q !== '') {
+                $editStatusWhere[] = '(o.entity LIKE ? OR CAST(o.entity_id AS CHAR) LIKE ? OR cu.username LIKE ? OR cu.full_name LIKE ? OR uu.username LIKE ? OR uu.full_name LIKE ?)';
+                $editStatusParams[] = "%$q%"; $editStatusParams[] = "%$q%";
+                $editStatusParams[] = "%$q%"; $editStatusParams[] = "%$q%";
+                $editStatusParams[] = "%$q%"; $editStatusParams[] = "%$q%";
+            }
+            if ($editStatusWhere) $editStatusSql .= ' WHERE ' . implode(' AND ', $editStatusWhere);
+            $editStatusSql .= ' ORDER BY o.entity, CAST(o.entity_id AS CHAR)';
+        }
+        $editStatusP = $editStatusSql !== null ? paginate($editStatusSql, $editStatusParams, intv(inp('page', 1)), 20) : ['rows' => [], 'total' => 0, 'page' => 1, 'pages' => 0];
+        $editStatusP['edited_by_names'] = [];
+        foreach ($editStatusP['rows'] as &$er) {
+            $er['edited_by_name'] = null;
+            if ((int)($er['edited_by'] ?? 0) > 0) {
+                $er['edited_by_name'] = db_val('SELECT COALESCE(full_name, username) FROM users WHERE id = ?', [(int)$er['edited_by']]);
+            }
+        }
+        unset($er);
+
+        view('admin/changes', ['p' => $p, 'status' => $status, 'kind' => $kind, 'q' => $q,
+            'baseRoute' => $baseRoute, 'isAdminArea' => $isAdminArea, 'title' => __('Change History'),
+            'activeTab' => $activeTab, 'editStatus' => $editStatus, 'editStatusP' => $editStatusP]);
     }
 
     /* ============ Management Team (Owner/Admin only) ============ */

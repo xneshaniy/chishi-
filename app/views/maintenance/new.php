@@ -1,4 +1,5 @@
 <?php $title = 'New Maintenance Record'; ?>
+<?php partial('partials/approval_notice', ['noticeKey' => 'Expense maintenance approval notice']); ?>
 <form method="post" class="panel" enctype="multipart/form-data"><?= csrf_field() ?><?= idempotency_input() ?>
 <h2><?= __('Factory Maintenance & Repair Record') ?><span class="muted" style="font-size:12px"><?= __('goes to Owner/Admin for approval before any payment posts') ?></span></h2>
 <div class="form-grid">

@@ -85,6 +85,21 @@
     </tbody>
   </table></div>
 
+  <?php if (!empty($src['edit']['diff'])): ?>
+  <h3 style="margin:14px 0 8px"><?= __('Proposed Field Changes') ?></h3>
+  <div class="table-wrap"><table class="tbl"><thead><tr><th><?= __('Field') ?></th><th><?= __('Current Value') ?></th><th><?= __('Proposed Value') ?></th></tr></thead>
+    <tbody><?php foreach ($src['edit']['diff'] as $d): ?><tr><td><strong><?= e($d['field']) ?></strong></td><td><?= e($d['from']) ?></td><td><strong><?= e($d['to']) ?></strong></td></tr><?php endforeach; ?></tbody>
+  </table></div>
+  <?php endif; ?>
+
+  <?php if (!empty($src['create']['rows'])): ?>
+  <h3 style="margin:14px 0 8px"><?= __('Submitted New Record') ?></h3>
+  <div class="table-wrap"><table class="tbl"><thead><tr><th><?= __('Field') ?></th><th><?= __('Submitted Value') ?></th></tr></thead>
+    <tbody><?php foreach ($src['create']['rows'] as $c): ?><tr><td><strong><?= e($c['field']) ?></strong></td><td><?= e($c['value']) ?></td></tr><?php endforeach; ?></tbody>
+  </table></div>
+  <p class="help" style="margin-top:6px"><?= __('No live record exists yet. Approving adds it; rejecting leaves the system unchanged.') ?></p>
+  <?php endif; ?>
+
   <?php if ($auditRows): ?>
   <h3 style="margin:14px 0 8px"><?= __('Audit Trail') ?></h3>
   <div class="table-wrap"><table class="tbl"><thead><tr><th><?= __('When') ?></th><th><?= __('Action') ?></th><th><?= __('Details') ?></th></tr></thead>

@@ -65,7 +65,7 @@ $csrf = csrfFrom($form);
 ok($csrf !== '', 'product form loads with csrf');
 $skuA = 'TEST-PROD-A';
 [$c] = req('POST', $base . '/index.php?r=products/new',
-    ['r' => 'products/new', 'csrf' => $csrf, 'sku' => $skuA, 'name' => 'Test Product Alpha', 'kind' => 'finished', 'purchase_price' => '80', 'sale_price' => '100', 'issue_rate' => '90', 'min_price' => '95', 'tax_rate' => '0', 'reorder_level' => '0', 'has_expiry' => '0', 'description' => 'E2E throwaway product with photo'],
+    ['r' => 'products/new', 'csrf' => $csrf, 'sku' => $skuA, 'name' => 'Test Product Alpha', 'kind' => 'finished', 'purchase_price' => '80', 'sale_price' => '100', 'issue_rate' => '90', 'min_price' => '95',  'reorder_level' => '0', 'has_expiry' => '0', 'description' => 'E2E throwaway product with photo'],
     ['photo' => [$redPng, 'image/png', 'red.png']], $jar);
 ok($c === 302, 'product with photo created (redirect)');
 $ids = [];

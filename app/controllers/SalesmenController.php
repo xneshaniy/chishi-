@@ -359,11 +359,158 @@ final class SalesmenController {
             'elsewhere' => $elsewhere]);
     }
 
-    /** Standalone Goods Returns picker — same UX as a one-tap entry into the per-salesman return form. */
+    /** Global Money Collection tab — salesman-wise recovery summary + invoice-wise status + detailed cash/bank payment ledger. */
+    public static function moneyCollection(): void {
+        if (!Auth::can('salesmen.view')) { http_response_code(403); exit('Forbidden'); }
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+            if (!Auth::can('salesmen.settle')) { http_response_code(403); exit('Forbidden'); }
+            require_post(); csrf_verify();
+            $postSmId = intv(inp('salesman_id'));
+            $sm = $postSmId ? db_one('SELECT * FROM salesmen WHERE id = ?', [$postSmId]) : null;
+            if (!$sm) {
+                flash('error', __('Please select a valid salesman.'));
+                redirect('salesmen/money-collection');
+            }
+            $backUrl = 'salesmen/money-collection' . ($postSmId ? '?salesman_id=' . $postSmId : '');
+            self::recordPayment($sm, $backUrl, 'collection');
+            return;
+        }
+        $salesmanId = intv(inp('salesman_id'));
+        $from = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)inp('from', '')) ? (string)inp('from') : '';
+        $to   = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)inp('to', '')) ? (string)inp('to') : '';
+        $method = inp('method', 'all');
+        if (!in_array($method, ['all', 'cash', 'bank', 'split'], true)) $method = 'all';
+
+        $salesmen = db_all("SELECT id, code, name, area FROM salesmen WHERE is_active = 1 AND COALESCE(is_archived,0) = 0 ORDER BY name");
+
+        // Per-salesman overall balance summary (all-time)
+        $summaryWhere = "s.is_active = 1 AND COALESCE(s.is_archived,0) = 0";
+        $summaryParams = [];
+        if ($salesmanId > 0) {
+            $summaryWhere .= " AND s.id = ?";
+            $summaryParams[] = $salesmanId;
+        }
+        $summary = db_all("SELECT s.id, s.code, s.name, s.area,
+                COALESCE((SELECT SUM(i.total_payable) FROM salesman_issues i WHERE i.salesman_id = s.id AND i.issue_type <> 'salesman_return' AND i.status = 'posted'), 0) AS total_issued,
+                COALESCE((SELECT SUM(p.cash_amount) FROM salesman_payments p WHERE p.salesman_id = s.id AND p.status = 'posted'), 0) AS cash_received,
+                COALESCE((SELECT SUM(p.bank_amount) FROM salesman_payments p WHERE p.salesman_id = s.id AND p.status = 'posted'), 0) AS bank_received,
+                COALESCE((SELECT SUM(sii.line_payable) FROM salesman_issue_items sii JOIN salesman_issues ri ON ri.id = sii.issue_id WHERE ri.salesman_id = s.id AND ri.issue_type = 'salesman_return' AND ri.status <> 'reversed' AND COALESCE(sii.return_condition,'good') <> 'damaged'), 0) AS returns_credit,
+                COALESCE((SELECT SUM(l.debit) - SUM(l.credit) FROM salesman_ledger l WHERE l.salesman_id = s.id), 0) AS remaining
+            FROM salesmen s
+            WHERE $summaryWhere
+            ORDER BY s.name", $summaryParams);
+
+        // Invoice-wise recovery breakdown (each issued invoice -> paid vs returns vs expenses vs remaining)
+        Posting::ensureExpenseInvoiceSchema();
+        $invWhere = "i.issue_type <> 'salesman_return' AND i.status = 'posted' AND i.total_payable > 0";
+        $invParams = [];
+        if ($salesmanId > 0) { $invWhere .= " AND i.salesman_id = ?"; $invParams[] = $salesmanId; }
+        if ($from !== '')    { $invWhere .= " AND i.date >= ?";        $invParams[] = $from; }
+        if ($to !== '')      { $invWhere .= " AND i.date <= ?";        $invParams[] = $to; }
+        $invoices = db_all("SELECT i.id, i.issue_no, i.sales_invoice_id AS invoice_id, i.date, i.total_payable,
+                s.id AS salesman_id, s.code AS salesman_code, s.name AS salesman_name,
+                COALESCE((SELECT SUM(se.amount) FROM salesman_expenses se WHERE se.salesman_issue_id = i.id AND se.status = 'posted'), 0) AS expense_amount,
+                COALESCE((SELECT SUM(spa.amount) FROM salesman_payment_allocations spa JOIN salesman_payments sp ON sp.id = spa.payment_id WHERE spa.issue_id = i.id AND sp.status = 'posted'), 0) AS paid_amount,
+                COALESCE((SELECT SUM(sii.line_payable) FROM salesman_issue_items sii JOIN salesman_issues ri ON ri.id = sii.issue_id WHERE ri.related_issue_id = i.id AND ri.issue_type = 'salesman_return' AND ri.status <> 'reversed' AND COALESCE(sii.return_condition,'good') <> 'damaged'), 0) AS return_amount
+            FROM salesman_issues i
+            JOIN salesmen s ON s.id = i.salesman_id
+            WHERE $invWhere
+            ORDER BY i.date DESC, i.id DESC
+            LIMIT 200", $invParams);
+
+        // Detailed payment rows
+        $where = "p.status = 'posted'";
+        $params = [];
+        if ($salesmanId > 0) { $where .= " AND p.salesman_id = ?"; $params[] = $salesmanId; }
+        if ($from !== '')    { $where .= " AND p.date >= ?";        $params[] = $from; }
+        if ($to !== '')      { $where .= " AND p.date <= ?";        $params[] = $to; }
+        if ($method === 'cash')  { $where .= " AND p.cash_amount > 0"; }
+        if ($method === 'bank')  { $where .= " AND p.bank_amount > 0"; }
+        if ($method === 'split') { $where .= " AND p.cash_amount > 0 AND p.bank_amount > 0"; }
+
+        $payments = db_all("SELECT p.*, s.code AS salesman_code, s.name AS salesman_name,
+                ca.name AS cash_account, ba.name AS bank_account,
+                COALESCE(u.full_name, u.username) AS received_by_name
+            FROM salesman_payments p
+            JOIN salesmen s ON s.id = p.salesman_id
+            LEFT JOIN cash_bank_accounts ca ON ca.id = p.cash_account_id
+            LEFT JOIN cash_bank_accounts ba ON ba.id = p.bank_account_id
+            LEFT JOIN users u ON u.id = p.received_by
+            WHERE $where
+            ORDER BY p.date DESC, p.id DESC
+            LIMIT 300", $params);
+
+        // Attach allocated invoices (issue_no, invoice date, allocated amount) to each payment
+        $allocMap = [];
+        if ($payments) {
+            $pids = array_map(fn($r) => (int)$r['id'], $payments);
+            $ph = implode(',', array_fill(0, count($pids), '?'));
+            $allocs = db_all("SELECT spa.payment_id, spa.amount, i.id AS issue_id, i.issue_no, i.date AS issue_date, i.total_payable AS issue_total
+                FROM salesman_payment_allocations spa
+                JOIN salesman_issues i ON i.id = spa.issue_id
+                WHERE spa.payment_id IN ($ph)
+                ORDER BY i.date, i.id", $pids);
+            foreach ($allocs as $a) {
+                $allocMap[(int)$a['payment_id']][] = $a;
+            }
+        }
+
+        // Map remaining balance by salesman id for quick display
+        $remBySm = [];
+        foreach ($summary as $smRow) {
+            $remBySm[(int)$smRow['id']] = (float)$smRow['remaining'];
+        }
+
+        view('salesmen/money_collection', [
+            'salesmen'     => $salesmen,
+            'summary'      => $summary,
+            'invoices'     => $invoices,
+            'payments'     => $payments,
+            'allocMap'     => $allocMap,
+            'remBySm'      => $remBySm,
+            'cashAccounts' => db_all("SELECT id, name FROM cash_bank_accounts WHERE is_active = 1 AND type = 'cash' ORDER BY name"),
+            'bankAccounts' => db_all("SELECT id, name FROM cash_bank_accounts WHERE is_active = 1 AND type = 'bank' ORDER BY name"),
+            'idemKey'      => 'MC-' . bin2hex(random_bytes(10)),
+            'filters'      => ['salesman_id' => $salesmanId, 'from' => $from, 'to' => $to, 'method' => $method],
+            'title'        => __('Money Collection'),
+        ]);
+    }
+
+    /** Standalone Goods Returns picker + global invoice-wise return history. */
     public static function returnsPicker(): void {
         if (!Auth::can('salesmen.view')) { http_response_code(403); exit('Forbidden'); }
-        $salesmen = db_all("SELECT id, code, name, area, cnic, photo_path FROM salesmen WHERE is_active = 1 ORDER BY name");
-        view('salesmen/returns_picker', ['salesmen' => $salesmen, 'title' => __('Goods Returns')]);
+        $salesmanId = intv(inp('salesman_id'));
+        $from = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)inp('from', '')) ? (string)inp('from') : '';
+        $to   = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)inp('to', '')) ? (string)inp('to') : '';
+
+        $salesmen = db_all("SELECT id, code, name, area, cnic, photo_path FROM salesmen WHERE is_active = 1 AND COALESCE(is_archived,0) = 0 ORDER BY name");
+
+        $where = "i.issue_type = 'salesman_return' AND i.status <> 'reversed'";
+        $params = [];
+        if ($salesmanId > 0) { $where .= " AND i.salesman_id = ?"; $params[] = $salesmanId; }
+        if ($from !== '')    { $where .= " AND i.date >= ?";        $params[] = $from; }
+        if ($to !== '')      { $where .= " AND i.date <= ?";        $params[] = $to; }
+
+        $returnItems = db_all("SELECT i.id AS return_id, i.date AS return_date, i.issue_no AS return_no, i.notes, i.related_issue_id,
+                s.id AS salesman_id, s.code AS salesman_code, s.name AS salesman_name,
+                si.issue_no AS invoice_no, si.date AS invoice_date,
+                p.sku, p.name AS product_name,
+                sii.qty, sii.issue_rate, sii.line_payable, COALESCE(sii.return_condition, 'good') AS return_condition
+            FROM salesman_issues i
+            JOIN salesmen s ON s.id = i.salesman_id
+            JOIN salesman_issue_items sii ON sii.issue_id = i.id
+            LEFT JOIN products p ON p.id = sii.product_id
+            LEFT JOIN salesman_issues si ON si.id = i.related_issue_id
+            WHERE $where
+            ORDER BY i.date DESC, i.id DESC, sii.id DESC
+            LIMIT 300", $params);
+
+        view('salesmen/returns_picker', [
+            'salesmen'    => $salesmen,
+            'returnItems' => $returnItems,
+            'filters'     => ['salesman_id' => $salesmanId, 'from' => $from, 'to' => $to],
+            'title'       => __('Return Product'),
+        ]);
     }
 
     public static function issueForm(): void {
@@ -397,6 +544,7 @@ final class SalesmenController {
 
     /** Printable stock issue receipt with paid/bonus breakdown — authorized users only. */
     public static function issueView(): void {
+        Posting::ensureExpenseInvoiceSchema();
         $id = intv(inp('id'));
         $issueId = intv(inp('issue_id'));
         $sm = db_one('SELECT * FROM salesmen WHERE id = ?', [$id]);
@@ -406,8 +554,59 @@ final class SalesmenController {
         $items = db_all("SELECT ii.*, p.sku, p.name, u.short AS unit_short FROM salesman_issue_items ii JOIN products p ON p.id = ii.product_id LEFT JOIN units u ON u.id = p.unit_id WHERE ii.issue_id = ? ORDER BY ii.id", [$issueId]);
         $totPaid = 0.0; $totBonus = 0.0; $totUnits = 0.0; $totPayable = 0.0; $totBonusCost = 0.0;
         foreach ($items as $it) { $totPaid += (float)$it['paid_qty']; $totBonus += (float)$it['bonus_qty']; $totUnits += (float)$it['qty']; $totPayable += (float)$it['line_payable']; $totBonusCost += (float)$it['bonus_cost']; }
+
+        $linkedExpenses = db_all("SELECT e.*, COALESCE(ur.full_name, ur.username) AS requested_by_name, COALESCE(ua.full_name, ua.username) AS approved_by_name
+            FROM salesman_expenses e
+            LEFT JOIN users ur ON ur.id = e.requested_by
+            LEFT JOIN users ua ON ua.id = e.approved_by
+            WHERE e.salesman_issue_id = ?
+            ORDER BY e.date DESC, e.id DESC", [$issueId]);
+        $approvedExpenses = 0.0;
+        foreach ($linkedExpenses as $le) {
+            if ($le['status'] === 'posted') $approvedExpenses = round($approvedExpenses + (float)$le['amount'], 2);
+        }
+        $linkedPayments = db_all("SELECT spa.amount, sp.date, sp.receipt_no, sp.payment_method, sp.notes, COALESCE(sp.entry_type, 'collection') AS entry_type, sp.status
+            FROM salesman_payment_allocations spa
+            JOIN salesman_payments sp ON sp.id = spa.payment_id
+            WHERE spa.issue_id = ? AND sp.status = 'posted'
+            ORDER BY sp.date DESC, sp.id DESC", [$issueId]);
+        $paidAllocated = 0.0;
+        $collectionAllocated = 0.0;
+        $recoveryAllocated = 0.0;
+        foreach ($linkedPayments as $lp) {
+            $amt = (float)$lp['amount'];
+            $paidAllocated = round($paidAllocated + $amt, 2);
+            if (($lp['entry_type'] ?? 'collection') === 'recovery') {
+                $recoveryAllocated = round($recoveryAllocated + $amt, 2);
+            } else {
+                $collectionAllocated = round($collectionAllocated + $amt, 2);
+            }
+        }
+        $linkedReturns = db_all("SELECT ri.id, ri.date, ri.issue_no, ri.status, ri.notes,
+                COALESCE(SUM(CASE WHEN COALESCE(sii.return_condition,'good') = 'damaged' THEN 0 ELSE sii.line_payable END), 0) AS credit_amount
+            FROM salesman_issues ri
+            JOIN salesman_issue_items sii ON sii.issue_id = ri.id
+            WHERE ri.related_issue_id = ? AND ri.issue_type = 'salesman_return' AND ri.status <> 'reversed'
+            GROUP BY ri.id
+            ORDER BY ri.date DESC, ri.id DESC", [$issueId]);
+        $returnCredits = 0.0;
+        foreach ($linkedReturns as $lr) {
+            $returnCredits = round($returnCredits + (float)$lr['credit_amount'], 2);
+        }
+        $invOutstanding = round(max(0.0, $totPayable - $approvedExpenses - $paidAllocated - $returnCredits), 2);
+
         view('salesmen/issue_view', ['sm' => $sm, 'issue' => $issue, 'items' => $items,
             'totPaid' => $totPaid, 'totBonus' => $totBonus, 'totUnits' => $totUnits, 'totPayable' => $totPayable, 'totBonusCost' => $totBonusCost,
+            'linkedExpenses' => $linkedExpenses, 'linkedPayments' => $linkedPayments, 'linkedReturns' => $linkedReturns,
+            'invSummary' => [
+                'original' => $totPayable,
+                'expenses' => $approvedExpenses,
+                'collection' => $collectionAllocated,
+                'recovery' => $recoveryAllocated,
+                'payments' => $paidAllocated,
+                'returns' => $returnCredits,
+                'outstanding' => $invOutstanding,
+            ],
             'thermal' => inp('thermal') === '1',
             'title' => 'Issue Receipt ' . $issue['issue_no']]);
     }
@@ -625,6 +824,64 @@ final class SalesmenController {
         view('salesmen/return', ['sm' => $sm, 'stock' => $stock, 'retSummary' => $retSummary, 'paidOnReturns' => $paidOnReturns, 'goodsPayableBalance' => $goodsPayableBalance, 'history' => $history, 'title' => 'Return Stock — ' . $sm['name']]);
     }
 
+    /** Returned goods → recycle/kata stock: list return lines and post one-way recycling into the same product's saleable stock. */
+    public static function recycle(): void {
+        $id = intv(inp('id'));
+        $sm = db_one('SELECT * FROM salesmen WHERE id = ?', [$id]);
+        if (!$sm) { flash('error', __('Salesman not found.')); redirect('salesmen'); }
+
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+            require_post(); csrf_verify();
+            $itemId = intv(inp('item_id'));
+            $qty = round((float)inp('qty'), 3);
+            try {
+                Posting::recycleSalesmanReturnItem($itemId, $qty);
+                flash('success', __('Product recycled into stock.'));
+            } catch (Throwable $e) { flash('error', $e->getMessage()); }
+            redirect('salesmen/' . $id . '/recycle');
+        }
+
+        $lines = db_all("SELECT sii.id AS item_id, sii.product_id, p.sku, p.name, sii.qty AS returned_qty,
+                sii.paid_qty, sii.bonus_qty, sii.unit_cost,
+                COALESCE(sii.return_condition, 'good') AS return_condition,
+                si.id AS return_id, si.issue_no AS return_no, si.date AS return_date,
+                COALESCE((SELECT SUM(m.qty) FROM stock_movements m
+                    WHERE m.ref_type = 'salesman_recycle' AND m.ref_id = sii.id AND m.type = 'salesman_recycle'), 0) AS recycled_qty
+            FROM salesman_issue_items sii
+            JOIN salesman_issues si ON si.id = sii.issue_id
+            JOIN products p ON p.id = sii.product_id
+            WHERE si.salesman_id = ? AND si.issue_type = 'salesman_return' AND si.status <> 'reversed'
+            ORDER BY si.date DESC, si.id DESC, sii.id DESC", [$id]);
+        foreach ($lines as &$ln) {
+            $ln['remaining_qty'] = $ln['return_condition'] === 'damaged'
+                ? max(0, round((float)$ln['returned_qty'] - (float)$ln['recycled_qty'], 3))
+                : 0.0;
+        }
+        unset($ln);
+
+        $history = db_all("SELECT m.id, m.created_at, m.qty, m.unit_cost, m.total_cost, m.notes,
+                p.sku, p.name, si.issue_no AS return_no, u.full_name AS recycled_by
+            FROM stock_movements m
+            JOIN products p ON p.id = m.product_id
+            JOIN salesman_issue_items sii ON sii.id = m.ref_id AND m.ref_type = 'salesman_recycle'
+            JOIN salesman_issues si ON si.id = sii.issue_id
+            LEFT JOIN users u ON u.id = m.created_by
+            WHERE m.ref_type = 'salesman_recycle' AND m.type = 'salesman_recycle' AND si.salesman_id = ?
+            ORDER BY m.id DESC LIMIT 100", [$id]);
+
+        $totals = [
+            'returned_qty' => 0.0, 'recycled_qty' => 0.0, 'remaining_qty' => 0.0,
+        ];
+        foreach ($lines as $ln) {
+            $totals['returned_qty'] += (float)$ln['returned_qty'];
+            $totals['recycled_qty'] += (float)$ln['recycled_qty'];
+            $totals['remaining_qty'] += (float)$ln['remaining_qty'];
+        }
+
+        view('salesmen/recycle', ['sm' => $sm, 'lines' => $lines, 'history' => $history, 'totals' => $totals,
+            'title' => 'Recycle / Kata Stock — ' . $sm['name']]);
+    }
+
     public static function salesStock(int $warehouseId): array {
         return db_all("SELECT p.sku, p.name, COALESCE(b.qty,0) AS qty, COALESCE(b.avg_cost,0) AS avg_cost, ROUND(COALESCE(b.qty,0) * COALESCE(b.avg_cost,0), 2) AS value
             FROM products p LEFT JOIN stock_balances b ON b.product_id = p.id AND b.warehouse_id = ? WHERE b.qty > 0 ORDER BY p.name", [$warehouseId]);
@@ -633,6 +890,8 @@ final class SalesmenController {
     /** One simple salesman page: Goods Issued → Money Collection → Goods Return.
      *  All posting goes through the existing recovery payment and stock-return engines. */
     public static function account(): void {
+        CustomerDelivery::ensureSchema();
+        Posting::ensureExpenseInvoiceSchema();
         $id = intv(inp('id'));
         $switchId = intv(inp('switch_id'));
         if ($switchId > 0 && $switchId !== $id) {
@@ -645,19 +904,22 @@ final class SalesmenController {
         if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             if (!Auth::can('salesmen.settle')) { http_response_code(403); exit('Forbidden'); }
             require_post(); csrf_verify();
-            if (inp('recovery_action') === 'return') self::recordRecoveryReturn($sm, $back);
+            if (inp('recovery_action') === 'return') self::recordRecoveryReturn($sm, $back, true);
             elseif (inp('recovery_action') === 'issue') self::recordGoodsIssue($sm, $back);
-            else self::recordPayment($sm, $back);
+            elseif (inp('recovery_action') === 'expense') self::recordAccountExpense($sm, $back);
+            else self::recordPayment($sm, $back, 'collection', true);
             return;
         }
 
         $from = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)inp('from')) ? (string)inp('from') : '';
         $to   = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)inp('to')) ? (string)inp('to') : '';
         $data = self::recoveryData($id);
+        $invoices = $data['invoices'];
+        $eligibleInvoices = array_values(array_filter($invoices, fn($inv) => (float)$inv['remaining'] > 0.009));
 
-        /* Section 1 — one row per product per goods invoice. */
+        /* Section 1 — one row per product per goods invoice, with the area/customer captured on the issue. */
         $issuedLines = []; $productIds = []; $totalIssuedQty = 0.0;
-        foreach ($data['invoices'] as $inv) {
+        foreach ($invoices as $inv) {
             foreach ($inv['items'] as $it) {
                 $regular = round((float)$it['paid_qty'], 3);
                 $bonus = round((float)$it['bonus_qty'], 3);
@@ -666,6 +928,10 @@ final class SalesmenController {
                 $totalIssuedQty = round($totalIssuedQty + $lineQty, 3);
                 $line = $it + [
                     'date' => (string)$inv['date'], 'issue_no' => (string)$inv['issue_no'],
+                    'sales_invoice_id' => (int)($inv['invoice_id'] ?? 0),
+                    'area' => (string)$inv['area'], 'customer_id' => (int)$inv['customer_id'],
+                    'customer_name' => (string)$inv['customer_name'],
+                    'invoice_status' => (string)$inv['status_label'],
                     'regular_qty' => $regular, 'bonus_qty' => $bonus, 'line_qty' => $lineQty,
                     'rate' => round((float)$it['issue_rate'], 2), 'payable' => round((float)$it['line_payable'], 2),
                 ];
@@ -674,46 +940,115 @@ final class SalesmenController {
         }
         $issuedLines = array_values($issuedLines);
 
-        /* Section 2 — group the existing recovery history into one row per money collection. */
+        /* Section 2 — one row per physical money collection, preserving every linked invoice. */
         $events = self::recoveryHistory($id, ['from' => '', 'to' => '', 'invoice_id' => 0, 'method' => 'all']);
-        $collections = self::accountCollections($events['rows']);
+        $collections = self::accountCollections($events['rows'], $invoices);
         if ($from || $to) {
             $collections = array_values(array_filter($collections, function ($c) use ($from, $to) {
                 return (!$from || $c['date'] >= $from) && (!$to || $c['date'] <= $to);
             }));
         }
 
-        /* Section 3 — goods returns, with the original rate and accepted/damaged status. */
+        /* Section 3 — invoice-linked expenses. */
+        $expenseArgs = [$id]; $expenseDateSql = '';
+        if ($from) { $expenseDateSql .= ' AND e.date >= ?'; $expenseArgs[] = $from; }
+        if ($to)   { $expenseDateSql .= ' AND e.date <= ?'; $expenseArgs[] = $to; }
+        $expenseRows = db_all("SELECT e.*, si.issue_no, si.customer_id,
+                    COALESCE(siv.invoice_no, si.issue_no) AS invoice_no,
+                    COALESCE(e.sales_invoice_id, si.sales_invoice_id) AS sales_invoice_id,
+                    COALESCE(c.name, (SELECT ic.name FROM customer_deliveries cd
+                        JOIN customers ic ON ic.id = cd.customer_id
+                        WHERE cd.salesman_issue_id = si.id AND cd.customer_id IS NOT NULL
+                        ORDER BY cd.id LIMIT 1)) AS customer_name,
+                    s.name AS salesman_name
+                FROM salesman_expenses e
+                LEFT JOIN salesman_issues si ON si.id = e.salesman_issue_id
+                LEFT JOIN sales_invoices siv ON siv.id = COALESCE(e.sales_invoice_id, si.sales_invoice_id)
+                LEFT JOIN customers c ON c.id = si.customer_id
+                LEFT JOIN salesmen s ON s.id = e.salesman_id
+                WHERE e.salesman_id = ?" . $expenseDateSql . "
+                ORDER BY e.date DESC, e.id DESC LIMIT 100", $expenseArgs);
+
+        /* Section 4 — goods returns at the exact original invoice rate, with the adjusted invoice balance. */
         $returnArgs = [$id]; $returnDateSql = '';
         if ($from) { $returnDateSql .= ' AND i.date >= ?'; $returnArgs[] = $from; }
         if ($to)   { $returnDateSql .= ' AND i.date <= ?'; $returnArgs[] = $to; }
         $returnRows = db_all("SELECT i.id, i.date, i.issue_no, i.notes, i.related_issue_id,
-                    si.issue_no AS invoice_no, p.sku, p.name,
-                    sii.qty, sii.issue_rate, sii.line_payable, COALESCE(sii.return_condition, 'good') AS return_condition
+                    i.customer_id, i.area, c.name AS customer_name,
+                    COALESCE(siv.invoice_no, si.issue_no) AS invoice_no,
+                    COALESCE(i.sales_invoice_id, si.sales_invoice_id) AS sales_invoice_id,
+                    ic.name AS invoice_customer_name,
+                    p.sku, p.name, sii.qty, sii.paid_qty, sii.bonus_qty, sii.issue_rate, sii.line_payable,
+                    COALESCE(sii.return_condition, 'good') AS return_condition,
+                    src.amount AS credit_amount, src.balance_after
                 FROM salesman_issues i
                 JOIN salesman_issue_items sii ON sii.issue_id = i.id
                 LEFT JOIN products p ON p.id = sii.product_id
                 LEFT JOIN salesman_issues si ON si.id = i.related_issue_id
+                LEFT JOIN sales_invoices siv ON siv.id = COALESCE(i.sales_invoice_id, si.sales_invoice_id)
+                LEFT JOIN customers c ON c.id = i.customer_id
+                LEFT JOIN customers ic ON ic.id = si.customer_id
+                LEFT JOIN salesman_return_customer_credits src ON src.return_id = i.id
                 WHERE i.salesman_id = ? AND i.issue_type = 'salesman_return' AND i.status <> 'reversed'" . $returnDateSql . "
                 ORDER BY i.date DESC, i.id DESC, sii.id", $returnArgs);
+
+        $returnedByIssue = [];
+        foreach (db_all("SELECT ri.related_issue_id, sii.product_id,
+                    COALESCE(SUM(sii.paid_qty),0) AS paid_qty, COALESCE(SUM(sii.bonus_qty),0) AS bonus_qty
+                FROM salesman_issue_items sii
+                JOIN salesman_issues ri ON ri.id = sii.issue_id
+                WHERE ri.salesman_id = ? AND ri.issue_type = 'salesman_return' AND ri.status <> 'reversed'
+                  AND ri.related_issue_id IS NOT NULL
+                GROUP BY ri.related_issue_id, sii.product_id", [$id]) as $rr) {
+            $returnedByIssue[(int)$rr['related_issue_id']][(int)$rr['product_id']] = $rr;
+        }
+        $invoiceItems = []; $rateMap = [];
+        foreach ($invoices as $inv) {
+            foreach ($inv['items'] as $it) {
+                $rate = (float)$it['issue_rate'];
+                if ($rate <= 0 && (float)$it['paid_qty'] > 0) $rate = round((float)$it['line_payable'] / (float)$it['paid_qty'], 2);
+                $rate = round($rate, 2);
+                $rateMap[(int)$inv['id']][(int)$it['product_id']] = $rate;
+                $pid = (int)$it['product_id'];
+                $issuedPaid = (float)$it['paid_qty']; $issuedBonus = (float)$it['bonus_qty'];
+                $issuedQty = isset($it['qty']) ? (float)$it['qty'] : $issuedPaid + $issuedBonus;
+                $retPaid = (float)($returnedByIssue[(int)$inv['id']][$pid]['paid_qty'] ?? 0);
+                $retBonus = (float)($returnedByIssue[(int)$inv['id']][$pid]['bonus_qty'] ?? 0);
+                $remQty = round($issuedQty - $retPaid - $retBonus, 3);
+                if ($remQty <= 0.0001) continue;
+                $invoiceItems[(int)$inv['id']][] = [
+                    'product_id' => $pid, 'sku' => (string)($it['sku'] ?? ''), 'name' => (string)($it['name'] ?? ''),
+                    'rate' => $rate, 'available_qty' => $remQty,
+                ];
+            }
+        }
 
         $vanStock = db_all("SELECT p.id, p.sku, p.name, p.issue_rate, COALESCE(b.qty,0) AS qty
             FROM products p LEFT JOIN stock_balances b ON b.product_id = p.id AND b.warehouse_id = ?
             WHERE p.kind = 'finished' AND p.is_active = 1 AND COALESCE(b.qty,0) > 0 ORDER BY p.name", [(int)($sm['warehouse_id'] ?? 0)]);
-        $rateMap = [];
-        foreach ($data['invoices'] as $inv) {
-            foreach ($inv['items'] as $it) {
-                $rate = (float)$it['issue_rate'];
-                if ($rate <= 0 && (float)$it['paid_qty'] > 0) $rate = round((float)$it['line_payable'] / (float)$it['paid_qty'], 2);
-                $rateMap[(int)$inv['id']][(int)$it['product_id']] = round($rate, 2);
-            }
-        }
 
         $salesmen = db_all("SELECT id, code, name, area, phone FROM salesmen
             WHERE is_active = 1 AND COALESCE(is_archived,0) = 0 ORDER BY name, code");
         if (!array_filter($salesmen, fn($s) => (int)$s['id'] === $id)) {
             $salesmen[] = ['id' => $id, 'code' => $sm['code'], 'name' => $sm['name'], 'area' => $sm['area'], 'phone' => $sm['phone']];
         }
+        $customers = db_all("SELECT c.id, c.code, c.name, c.area, c.city, c.salesman_id
+            FROM customers c
+            WHERE c.is_active = 1 AND COALESCE(c.is_archived,0) = 0
+              AND (c.salesman_id = ? OR EXISTS (SELECT 1 FROM salesman_customers sc WHERE sc.customer_id = c.id AND sc.salesman_id = ?))
+            ORDER BY CASE WHEN c.salesman_id = ? THEN 0 ELSE 1 END, c.name", [$id, $id, $id]);
+        $areaOptions = [];
+        foreach (db_all('SELECT id, name FROM areas WHERE is_active = 1 ORDER BY name') as $a) {
+            $areaOptions[strtolower(trim($a['name']))] = ['name' => $a['name'], 'id' => (int)$a['id']];
+        }
+        foreach (array_merge($salesmen, $customers, [['area' => $sm['area'] ?? '']]) as $row) {
+            $name = trim((string)($row['area'] ?? ''));
+            if ($name !== '' && !isset($areaOptions[strtolower($name)])) {
+                $areaOptions[strtolower($name)] = ['name' => $name, 'id' => 0];
+            }
+        }
+        $areaOptions = array_values($areaOptions);
+        usort($areaOptions, fn($a, $b) => strcasecmp($a['name'], $b['name']));
 
         $fromWh = (int)db_val("SELECT id FROM warehouses WHERE code = 'WH-MAIN' LIMIT 1") ?: (int)db_val('SELECT id FROM warehouses WHERE is_default = 1 LIMIT 1');
         $mainProducts = db_all("SELECT p.id, p.sku, p.name, p.issue_rate, COALESCE(b.qty,0) AS available_qty
@@ -725,13 +1060,16 @@ final class SalesmenController {
         view('salesmen/account', $data + [
             'sm' => $sm, 'id' => $id, 'tab' => 'account',
             'filters' => ['from' => $from, 'to' => $to],
-            'salesmen' => $salesmen,
+            'salesmen' => $salesmen, 'customers' => $customers, 'areaOptions' => $areaOptions,
+            'invoices' => $invoices, 'eligibleInvoices' => $eligibleInvoices,
             'issuedLines' => $issuedLines, 'productsIssued' => count($productIds), 'totalIssuedQty' => $totalIssuedQty,
-            'collections' => $collections, 'returnRows' => $returnRows,
+            'collections' => $collections, 'expenseRows' => $expenseRows,
+            'returnRows' => $returnRows, 'invoiceItems' => $invoiceItems,
             'vanStock' => $vanStock, 'rateMap' => $rateMap,
             'mainProducts' => $mainProducts,
             'cashAccounts' => db_all("SELECT id, name FROM cash_bank_accounts WHERE is_active = 1 AND type = 'cash' ORDER BY name"),
             'bankAccounts' => db_all("SELECT id, name FROM cash_bank_accounts WHERE is_active = 1 AND type = 'bank' ORDER BY name"),
+            'expenseAccounts' => db_all("SELECT id, name, type FROM cash_bank_accounts WHERE is_active = 1 ORDER BY type, name"),
             'canRecord' => Auth::can('salesmen.settle'),
             'currentUserName' => trim((string)((Auth::user()['full_name'] ?? null) ?: ($_SESSION['username'] ?? ''))),
             'idemKey' => 'ACC-' . bin2hex(random_bytes(12)),
@@ -739,9 +1077,11 @@ final class SalesmenController {
         ]);
     }
 
-    /** Collapse allocation-split recovery events into one row per physical money collection. */
-    private static function accountCollections(array $events): array {
+    /** Collapse allocation-split recovery events into one row per physical money collection, keeping every linked invoice. */
+    private static function accountCollections(array $events, array $invoices = []): array {
         $byKey = [];
+        $invoiceMap = [];
+        foreach ($invoices as $inv) $invoiceMap[(int)$inv['id']] = $inv;
         foreach ($events as $e) {
             if (($e['type'] ?? '') !== 'payment') continue;
             $key = !empty($e['payment_id']) ? 'p' . (int)$e['payment_id'] : 'l' . (int)($e['source_id'] ?? 0);
@@ -749,19 +1089,40 @@ final class SalesmenController {
                 $byKey[$key] = [
                     'key' => $key, 'date' => (string)$e['date'], 'doc_no' => (string)($e['doc_no'] ?? ''),
                     'method' => (string)($e['method'] ?? ''), 'reference' => (string)($e['reference'] ?? ''),
+                    'collector' => (string)($e['collector'] ?? ''),
                     'notes' => (string)($e['notes'] ?? ''), 'cash' => 0.0, 'bank' => 0.0, 'balance' => 0.0,
+                    'invoice_ids' => [], 'invoices' => [], 'customers' => [],
                 ];
             }
             $byKey[$key]['cash'] = round($byKey[$key]['cash'] + (float)($e['cash'] ?? 0), 2);
             $byKey[$key]['bank'] = round($byKey[$key]['bank'] + (float)($e['bank'] ?? 0), 2);
             $byKey[$key]['balance'] = round((float)($e['balance'] ?? 0), 2);
+            $iid = (int)($e['invoice_id'] ?? 0);
+            if ($iid > 0 && !in_array($iid, $byKey[$key]['invoice_ids'], true)) {
+                $byKey[$key]['invoice_ids'][] = $iid;
+                $byKey[$key]['invoices'][] = [
+                    'id' => $iid,
+                    'sales_invoice_id' => (int)($invoiceMap[$iid]['invoice_id'] ?? 0),
+                    'issue_no' => (string)($e['invoice_no'] ?? ''),
+                    'customer_name' => (string)($invoiceMap[$iid]['customer_name'] ?? ''),
+                    'status' => (string)($invoiceMap[$iid]['status_label'] ?? 'Unpaid'),
+                    'amount' => round((float)($e['cash'] ?? 0) + (float)($e['bank'] ?? 0), 2),
+                ];
+                if (!empty($invoiceMap[$iid]['customer_name'])) {
+                    $byKey[$key]['customers'][] = $invoiceMap[$iid]['customer_name'];
+                }
+            }
         }
         $rows = array_values($byKey);
         usort($rows, function ($a, $b) {
             $c = strcmp($a['date'], $b['date']);
             return $c !== 0 ? $c : strcmp($a['key'], $b['key']);
         });
-        foreach ($rows as &$r) $r['total'] = round($r['cash'] + $r['bank'], 2);
+        foreach ($rows as &$r) {
+            $r['total'] = round($r['cash'] + $r['bank'], 2);
+            $r['customer'] = implode(', ', array_unique($r['customers']));
+            $r['invoice_no'] = implode(', ', array_filter(array_column($r['invoices'], 'issue_no')));
+        }
         unset($r);
         return $rows;
     }
@@ -900,15 +1261,20 @@ final class SalesmenController {
 
     /** Add an expense to a salesman account (diesel|vehicle|food|hotel|repair|other). */
     public static function expense(): void {
+        Posting::ensureExpenseInvoiceSchema();
         $id = intv(inp('id'));
         $sm = db_one('SELECT * FROM salesmen WHERE id = ?', [$id]);
         if (!$sm) { flash('error', __('Salesman not found.')); redirect('salesmen'); }
         $isAdmin = is_owner_or_admin();
+        $recovery = self::recoveryData($id);
+        $eligibleInvoices = array_values(array_filter($recovery['invoices'], fn($inv) => (float)$inv['remaining'] > 0.009));
+
         if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             require_post(); csrf_verify();
+            $issueId = intv(inp('salesman_issue_id'));
             $accountId = intv(inp('account_id')) ?: null;
             $amount = round(num(inp('amount')), 2);
-            $type = in_array(inp('expense_type'), ['vehicle','food','other'], true) ? inp('expense_type') : 'other';
+            $type = in_array(inp('expense_type'), ['food','vehicle','challan','maintenance','transport','other'], true) ? inp('expense_type') : 'other';
             $desc = inp('description');
             $notes = inp('notes');
             $paymentType = in_array(inp('payment_type'), ['cash','bank'], true) ? inp('payment_type') : 'cash';
@@ -917,6 +1283,18 @@ final class SalesmenController {
             if ($paidFrom === 'collection') $accountId = null;
             if ($paidFrom === 'company' && !$accountId) { flash('error', __('Choose the company account that paid.')); redirect('salesmen/' . $id . '/expense'); }
             if ($amount <= 0 || $desc === '') { flash('error', __('Description and amount are required.')); redirect('salesmen/' . $id . '/expense'); }
+            $selectedInv = null;
+            foreach ($eligibleInvoices as $inv) {
+                if ((int)$inv['id'] === $issueId) { $selectedInv = $inv; break; }
+            }
+            if (!$selectedInv) {
+                flash('error', __('Please select an eligible Goods Issue Invoice with an outstanding payable balance.'));
+                redirect('salesmen/' . $id . '/expense');
+            }
+            if ($amount > (float)$selectedInv['remaining'] + 0.009) {
+                flash('error', sprintf(__('Expense amount (Rs %s) exceeds the selected invoice\'s remaining payable (Rs %s).'), number_format($amount, 2), number_format((float)$selectedInv['remaining'], 2)));
+                redirect('salesmen/' . $id . '/expense');
+            }
             try {
                 // attach receipt upload if provided
                 $attachment = null;
@@ -931,12 +1309,13 @@ final class SalesmenController {
                         move_uploaded_file($_FILES['receipt']['tmp_name'], dirname(__DIR__, 2) . '/storage/' . $attachment);
                     }
                 }
-                Database::transaction(function () use ($id, $amount, $type, $desc, $paymentType, $accountId, $notes, $attachment, $isAdmin, $paidFrom, $expenseDate) {
+                Database::transaction(function () use ($id, $issueId, $amount, $type, $desc, $paymentType, $accountId, $notes, $attachment, $isAdmin, $paidFrom, $expenseDate) {
                     $newId = db_insert('salesman_expenses', [
-                        'salesman_id' => $id, 'date' => $expenseDate, 'expense_type' => $type,
+                        'salesman_id' => $id, 'salesman_issue_id' => $issueId, 'date' => $expenseDate, 'expense_type' => $type,
                         'amount' => $amount, 'description' => $desc, 'payment_type' => $paymentType,
                         'account_id' => $accountId, 'paid_from' => $paidFrom, 'attachment' => $attachment, 'notes' => $notes ?: null,
                         'status' => $isAdmin ? 'approved' : 'pending', 'requested_by' => (int)($_SESSION['user_id'] ?? 0),
+                        'approved_by' => $isAdmin ? (int)($_SESSION['user_id'] ?? 0) : null,
                         'created_at' => now_local(),
                     ]);
                     if ($isAdmin) {
@@ -946,23 +1325,26 @@ final class SalesmenController {
                         Approvals::create('expense', 'salesman_expenses', (int)$newId, $amount, strtoupper($type) . ' expense — ' . ($desc ?: ''), (int)($_SESSION['user_id'] ?? 0));
                     }
                 });
-                flash('success', $isAdmin ? __('Expense recorded.') : __('Expense submitted for approval.'));
+                flash('success', $isAdmin ? __('Expense recorded and deducted from selected invoice.') : __('Expense submitted for approval.'));
             } catch (Throwable $e) { flash('error', __('Failed: ') . $e->getMessage()); }
             redirect('salesmen/' . $id . '/expense');
         }
-        $expenses = db_all("SELECT * FROM salesman_expenses WHERE salesman_id = ? ORDER BY date DESC, id DESC LIMIT 40", [$id]);
-        // Summary by 3 spec categories (Vehicle\/Petrol, Food, Other), all-time and this month
-        $allTime = db_one("SELECT COALESCE(SUM(CASE WHEN expense_type IN ('diesel','vehicle','repair') THEN amount ELSE 0 END),0) AS vehicle,
-            COALESCE(SUM(CASE WHEN expense_type IN ('food','hotel') THEN amount ELSE 0 END),0) AS food,
-            COALESCE(SUM(CASE WHEN expense_type = 'other' THEN amount ELSE 0 END),0) AS other,
-            COALESCE(SUM(amount),0) AS total
-            FROM salesman_expenses WHERE salesman_id = ? AND status = 'posted'", [$id]);
-        $monthTime = db_one("SELECT COALESCE(SUM(CASE WHEN expense_type IN ('diesel','vehicle','repair') THEN amount ELSE 0 END),0) AS vehicle,
-            COALESCE(SUM(CASE WHEN expense_type IN ('food','hotel') THEN amount ELSE 0 END),0) AS food,
-            COALESCE(SUM(CASE WHEN expense_type = 'other' THEN amount ELSE 0 END),0) AS other,
-            COALESCE(SUM(amount),0) AS total
-            FROM salesman_expenses WHERE salesman_id = ? AND status = 'posted' AND date >= ?", [$id, date('Y-m-01')]);
-        view('salesmen/expense', ['sm' => $sm, 'expenses' => $expenses, 'accounts' => db_all("SELECT id, name, type FROM cash_bank_accounts WHERE is_active = 1 ORDER BY type, name"), 'allTime' => $allTime, 'monthTime' => $monthTime, 'title' => 'Expenses — ' . $sm['name']]);
+        $expenses = db_all("SELECT e.*, si.issue_no FROM salesman_expenses e LEFT JOIN salesman_issues si ON si.id = e.salesman_issue_id WHERE e.salesman_id = ? ORDER BY e.date DESC, e.id DESC LIMIT 40", [$id]);
+        // Summary by 6 categories, all-time and this month
+        $catSql = "COALESCE(SUM(CASE WHEN expense_type='food' THEN amount ELSE 0 END),0) AS food,
+            COALESCE(SUM(CASE WHEN expense_type IN ('diesel','vehicle','repair') THEN amount ELSE 0 END),0) AS vehicle,
+            COALESCE(SUM(CASE WHEN expense_type='challan' THEN amount ELSE 0 END),0) AS challan,
+            COALESCE(SUM(CASE WHEN expense_type='maintenance' THEN amount ELSE 0 END),0) AS maintenance,
+            COALESCE(SUM(CASE WHEN expense_type='transport' THEN amount ELSE 0 END),0) AS transport,
+            COALESCE(SUM(CASE WHEN expense_type='other' THEN amount ELSE 0 END),0) AS other,
+            COALESCE(SUM(amount),0) AS total";
+        $allTime = db_one("SELECT $catSql FROM salesman_expenses WHERE salesman_id = ? AND status = 'posted'", [$id]);
+        $monthTime = db_one("SELECT $catSql FROM salesman_expenses WHERE salesman_id = ? AND status = 'posted' AND date >= ?", [$id, date('Y-m-01')]);
+        view('salesmen/expense', [
+            'sm' => $sm, 'expenses' => $expenses, 'eligibleInvoices' => $eligibleInvoices,
+            'accounts' => db_all("SELECT id, name, type FROM cash_bank_accounts WHERE is_active = 1 ORDER BY type, name"),
+            'allTime' => $allTime, 'monthTime' => $monthTime, 'title' => 'Expenses — ' . $sm['name'],
+        ]);
     }
 
     /** Comprehensive settlement: payable, collections, salary, expenses, advances, remaining. */
@@ -1001,12 +1383,15 @@ final class SalesmenController {
     /* ============ Salesman collections (money collected from customers — van-level, no GL until handover) ============ */
 
     public static function collections(): void {
+        CustomerDelivery::ensureSchema();
         $id = intv(inp('id'));
         $sm = $id ? db_one('SELECT * FROM salesmen WHERE id = ?', [$id]) : null;
         if (!$sm) { http_response_code(404); exit('Salesman not found'); }
-        $customers = db_all("SELECT c.id, c.code, c.name FROM customers c WHERE c.is_active = 1 AND (c.salesman_id = ? OR c.id IN (SELECT customer_id FROM salesman_customers WHERE salesman_id = ?)) ORDER BY c.name", [(int)$id, (int)$id]);
+        $customers = db_all("SELECT c.id, c.code, c.name FROM customers c WHERE c.is_active = 1 AND COALESCE(c.is_archived,0) = 0 AND (c.salesman_id = ? OR c.id IN (SELECT customer_id FROM salesman_customers WHERE salesman_id = ?)) ORDER BY c.name", [(int)$id, (int)$id]);
+        $allCustomers = db_all("SELECT id, code, name FROM customers WHERE is_active = 1 AND COALESCE(is_archived,0) = 0 ORDER BY name");
         $bankAccounts = db_all("SELECT id, name FROM cash_bank_accounts WHERE is_active = 1 AND type = 'bank' ORDER BY name");
         $cashAccounts = db_all("SELECT id, name FROM cash_bank_accounts WHERE is_active = 1 AND type = 'cash' ORDER BY name");
+        $deliveries = db_all("SELECT cd.id, cd.delivery_no, cd.customer_id, cd.date, cd.total_amount, cd.amount_received, c.name AS customer_name FROM customer_deliveries cd JOIN customers c ON c.id = cd.customer_id WHERE cd.salesman_id = ? AND cd.status = 'posted' ORDER BY cd.date DESC, cd.id DESC LIMIT 100", [(int)$id]);
 
         if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             require_post(); csrf_verify();
@@ -1016,19 +1401,35 @@ final class SalesmenController {
         }
 
         $rows = db_all(
-            "SELECT col.*, COALESCE(c.name, col.contact_name) AS customer_name, c.code AS customer_code, ca.name AS account_name
+            "SELECT col.*, COALESCE(c.name, col.contact_name) AS customer_name, c.code AS customer_code, ca.name AS account_name, cd.delivery_no, u.username AS entered_by_name
                FROM salesman_collections col
                LEFT JOIN customers c ON c.id = col.customer_id
                LEFT JOIN cash_bank_accounts ca ON ca.id = col.account_id
+               LEFT JOIN customer_deliveries cd ON cd.id = col.delivery_id
+               LEFT JOIN users u ON u.id = col.created_by
               WHERE col.salesman_id = ? ORDER BY col.date DESC, col.id DESC LIMIT 100",
             [(int)$id]
         );
-        $totals = db_one(
-            "SELECT COALESCE(SUM(amount),0) AS total_collected, COALESCE(SUM(cash_amount),0) AS cash_total, COALESCE(SUM(bank_amount),0) AS bank_total
-               FROM salesman_collections WHERE salesman_id = ?",
-            [(int)$id]
-        );
-        view('salesmen/collections', ['sm' => $sm, 'customers' => $customers, 'cashAccounts' => $cashAccounts, 'bankAccounts' => $bankAccounts, 'rows' => $rows, 'totals' => $totals, 'tab' => 'collections', 'idemKey' => bin2hex(random_bytes(12)), 'title' => 'Collections — ' . $sm['name']]);
+        $holdings = CustomerDelivery::salesmanCollectionHoldings((int)$id);
+        $totals = [
+            'total_collected' => $holdings['total_collected'],
+            'cash_total' => $holdings['cash_collected'],
+            'bank_total' => $holdings['bank_collected'],
+        ];
+        view('salesmen/collections', [
+            'sm' => $sm,
+            'customers' => $customers ?: $allCustomers,
+            'allCustomers' => $allCustomers,
+            'deliveries' => $deliveries,
+            'cashAccounts' => $cashAccounts,
+            'bankAccounts' => $bankAccounts,
+            'rows' => $rows,
+            'totals' => $totals,
+            'holdings' => $holdings,
+            'tab' => 'collections',
+            'idemKey' => bin2hex(random_bytes(12)),
+            'title' => 'Collections — ' . $sm['name'],
+        ]);
     }
 
     private static function recordCollection(array $sm): void {
@@ -1036,14 +1437,20 @@ final class SalesmenController {
         $date = inp('date');
         $date = preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) ? $date : today();
         $customerId = intv(inp('customer_id'));
+        $deliveryId = intv(inp('delivery_id')) ?: null;
         $contactName = trim((string)inp('contact_name', ''));
         $amount = round(num(inp('amount')), 2);
+        $method = strtolower(trim(inp('payment_method', '')));
         $cash = round(num(inp('cash_amount')), 2);
         $bank = round(num(inp('bank_amount')), 2);
         $accountId = intv(inp('account_id')) ?: null;
         $reference = trim(inp('reference'));
         $notes = trim(inp('notes'));
         $idem = trim(inp('idem_key'));
+
+        if ($method === 'cash' && $cash == 0.0 && $bank == 0.0) { $cash = $amount; }
+        elseif ($method === 'bank' && $cash == 0.0 && $bank == 0.0) { $bank = $amount; }
+        if ($method === '') { $method = ($bank > 0 && $cash <= 0) ? 'bank' : 'cash'; }
 
         if (!$customerId && $contactName === '') { flash('error', __('Choose the customer, or enter who paid (person / shop name).')); redirect('salesmen/' . $id . '/collections'); }
         if ($amount <= 0) { flash('error', __('Amount must be positive.')); redirect('salesmen/' . $id . '/collections'); }
@@ -1052,10 +1459,48 @@ final class SalesmenController {
         if ($idem !== '' && idempotency_seen('salesmen/' . $id . '/collections', $idem, (int)($_SESSION['user_id'] ?? 0))) { flash('info', __('Duplicate submission detected.')); redirect('salesmen/' . $id . '/collections'); }
 
         try {
-            $collectionNo = 'SC-' . date('YmdHis') . '-' . bin2hex(random_bytes(3));
-            db_insert('salesman_collections', ['collection_no' => $collectionNo, 'salesman_id' => $id, 'customer_id' => $customerId > 0 ? $customerId : null, 'contact_name' => $contactName !== '' ? $contactName : null, 'date' => $date, 'amount' => $amount, 'cash_amount' => $cash, 'bank_amount' => $bank, 'account_id' => $accountId ?: null, 'reference' => $reference ?: null, 'notes' => $notes ?: null, 'created_by' => (int)($_SESSION['user_id'] ?? 0) ?: null, 'created_at' => now_local()]);
-            audit('create', 'salesman_collections', null, 'Collection Rs ' . number_format($amount, 2) . ' from ' . ($customerId > 0 ? 'customer ' . $customerId : ($contactName !== '' ? $contactName : 'unnamed')));
-            flash('success', __('Collection recorded — hand over to company via the Payments tab.'));
+            $userId = (int)($_SESSION['user_id'] ?? 0);
+            if ($cash > 0 && $bank > 0) {
+                // Split cash + bank: record via CustomerDelivery twice or insert directly
+                $collectionNo = 'SC-' . date('YmdHis') . '-' . bin2hex(random_bytes(3));
+                db_insert('salesman_collections', [
+                    'collection_no' => $collectionNo,
+                    'salesman_id' => $id,
+                    'customer_id' => $customerId > 0 ? $customerId : null,
+                    'delivery_id' => $deliveryId,
+                    'contact_name' => $contactName !== '' ? $contactName : null,
+                    'date' => $date,
+                    'amount' => $amount,
+                    'cash_amount' => $cash,
+                    'bank_amount' => $bank,
+                    'payment_method' => 'cash',
+                    'account_id' => $accountId ?: null,
+                    'reference' => $reference ?: null,
+                    'notes' => $notes ?: null,
+                    'remitted_amount' => 0,
+                    'created_by' => $userId ?: null,
+                    'created_at' => now_local(),
+                ]);
+                if ($deliveryId) {
+                    db_exec('UPDATE customer_deliveries SET amount_received = amount_received + ? WHERE id = ?', [$amount, $deliveryId]);
+                }
+                if ($customerId > 0) CustomerDelivery::linkSalesmanCustomer($id, $customerId);
+                audit('create', 'salesman_collections', null, 'Collection Rs ' . number_format($amount, 2) . ' from ' . ($customerId > 0 ? 'customer ' . $customerId : $contactName));
+            } else {
+                CustomerDelivery::recordCustomerCollection([
+                    'salesman_id' => $id,
+                    'customer_id' => $customerId,
+                    'delivery_id' => $deliveryId,
+                    'contact_name' => $contactName,
+                    'date' => $date,
+                    'amount' => $amount,
+                    'payment_method' => $bank > 0 ? 'bank' : 'cash',
+                    'account_id' => $accountId,
+                    'reference' => $reference,
+                    'notes' => $notes,
+                ], $userId);
+            }
+            flash('success', __('Collection recorded — submit to company via Remit to Company when ready.'));
         } catch (Throwable $e) {
             error_log('salesman collection: ' . $e->getMessage());
             flash('error', $e->getMessage());
@@ -1092,10 +1537,22 @@ final class SalesmenController {
         $adjCredit = (float)db_val("SELECT COALESCE(SUM(credit),0) FROM salesman_ledger WHERE salesman_id = ? AND doc_type = 'adjustment'", [$smId]);
         $adjDebit  = (float)db_val("SELECT COALESCE(SUM(debit),0)  FROM salesman_ledger WHERE salesman_id = ? AND doc_type = 'adjustment'", [$smId]);
 
-        $headers = db_all("SELECT i.id, i.issue_no, i.date, i.status, i.notes, i.total_payable
+        CustomerDelivery::ensureSchema();
+        Posting::ensureExpenseInvoiceSchema();
+        $headers = db_all("SELECT i.id, i.issue_no, i.sales_invoice_id, i.date, i.status,
+                COALESCE(i.payment_status, 'unpaid') AS payment_status,
+                i.notes, i.total_payable, i.customer_id, i.area, i.area_id,
+                c.name AS customer_name, c.code AS customer_code, c.area AS customer_area
             FROM salesman_issues i
+            LEFT JOIN customers c ON c.id = i.customer_id
             WHERE i.salesman_id = ? AND i.issue_type = 'credit_issue' AND i.status = 'posted'
             ORDER BY i.date, i.id", [$smId]);
+        // Legacy issues may have a delivery-linked customer without a header customer_id.
+        $deliveryCustomers = [];
+        foreach (db_all("SELECT salesman_issue_id, customer_id FROM customer_deliveries
+                    WHERE salesman_issue_id IS NOT NULL AND customer_id IS NOT NULL ORDER BY id", []) as $dc) {
+            $deliveryCustomers[(int)$dc['salesman_issue_id']] = (int)$dc['customer_id'];
+        }
         $invoices = [];
         if ($headers) {
             $ids = array_map('intval', array_column($headers, 'id'));
@@ -1113,9 +1570,20 @@ final class SalesmenController {
                 $amount = round($amount, 2);
                 if ($amount <= 0 && (float)$h['total_payable'] <= 0) continue; // bonus-only / non-payable issue
                 if ($amount <= 0) $amount = round((float)$h['total_payable'], 2);
+                $customerId = (int)($h['customer_id'] ?? 0) ?: (int)($deliveryCustomers[(int)$h['id']] ?? 0);
+                if ($customerId && empty($h['customer_name'])) {
+                    $customerName = db_val('SELECT name FROM customers WHERE id = ?', [$customerId]);
+                    $h['customer_name'] = $customerName ?: '';
+                }
+                $area = (string)($h['area'] ?? '') ?: (string)($h['customer_area'] ?? '');
                 $invoices[] = [
-                    'id' => (int)$h['id'], 'issue_no' => (string)$h['issue_no'], 'date' => (string)$h['date'],
-                    'status' => (string)$h['status'], 'notes' => (string)($h['notes'] ?? ''),
+                    'id' => (int)$h['id'], 'invoice_id' => (int)($h['sales_invoice_id'] ?? 0),
+                    'issue_no' => (string)$h['issue_no'], 'date' => (string)$h['date'],
+                    'status' => (string)$h['status'], 'payment_status' => (string)($h['payment_status'] ?: 'unpaid'),
+                    'notes' => (string)($h['notes'] ?? ''),
+                    'customer_id' => $customerId,
+                    'customer_name' => (string)($h['customer_name'] ?? ''),
+                    'area' => $area, 'area_id' => (int)($h['area_id'] ?? 0),
                     'amount' => $amount, 'items' => $lines,
                     'paid' => 0.0, 'returned' => 0.0, 'recovered' => 0.0, 'remaining' => 0.0,
                 ];
@@ -1127,6 +1595,7 @@ final class SalesmenController {
         foreach (db_all("SELECT issue_id, SUM(amount) AS amt FROM salesman_payment_allocations WHERE salesman_id = ? GROUP BY issue_id", [$smId]) as $a) {
             $explicit[(int)$a['issue_id']] = round((float)$a['amt'], 2);
         }
+        Posting::ensureExpenseInvoiceSchema();
         // Goods returns explicitly linked to an invoice at the time they were received.
         $linked = [];
         foreach (db_all("SELECT i.related_issue_id, SUM(sii.line_payable) AS amt
@@ -1136,15 +1605,26 @@ final class SalesmenController {
                 GROUP BY i.related_issue_id", [$smId]) as $r) {
             $linked[(int)$r['related_issue_id']] = round((float)$r['amt'], 2);
         }
+        // Approved/posted salesman expenses explicitly linked to an invoice.
+        $linkedExpenses = [];
+        foreach (db_all("SELECT salesman_issue_id, SUM(amount) AS amt
+                FROM salesman_expenses
+                WHERE salesman_id = ? AND salesman_issue_id IS NOT NULL AND status = 'posted'
+                GROUP BY salesman_issue_id", [$smId]) as $ex) {
+            $linkedExpenses[(int)$ex['salesman_issue_id']] = round((float)$ex['amt'], 2);
+        }
 
-        $appliedExplicit = 0.0; $appliedLinked = 0.0;
+        $appliedExplicit = 0.0; $appliedLinked = 0.0; $totalLinkedExpenses = 0.0;
         foreach ($invoices as &$inv) {
             $p = $explicit[$inv['id']] ?? 0.0;
             $r = $linked[$inv['id']] ?? 0.0;
+            $eAmt = $linkedExpenses[$inv['id']] ?? 0.0;
             $inv['paid'] = round($p, 2);
             $inv['returned'] = round($r, 2);
+            $inv['expenses'] = round($eAmt, 2);
             $appliedExplicit = round($appliedExplicit + $p, 2);
             $appliedLinked = round($appliedLinked + $r, 2);
+            $totalLinkedExpenses = round($totalLinkedExpenses + $eAmt, 2);
         }
         unset($inv);
 
@@ -1158,7 +1638,7 @@ final class SalesmenController {
             if ($left <= 0) continue;
             foreach ($invoices as &$inv) {
                 if ($left <= 0.009) break;
-                $room = round($inv['amount'] - $inv['paid'] - $inv['returned'], 2);
+                $room = round($inv['amount'] - $inv['paid'] - $inv['returned'] - ($inv['expenses'] ?? 0.0), 2);
                 if ($room <= 0.009) continue;
                 $take = round(min($room, $left), 2);
                 $inv[$key] = round($inv[$key] + $take, 2);
@@ -1170,25 +1650,142 @@ final class SalesmenController {
 
         $totalInvoiced = 0.0; $pending = 0;
         foreach ($invoices as &$inv) {
-            $inv['recovered'] = round($inv['paid'] + $inv['returned'], 2);
+            $inv['recovered'] = round($inv['paid'] + $inv['returned'] + ($inv['expenses'] ?? 0.0), 2);
             $inv['remaining'] = round($inv['amount'] - $inv['recovered'], 2);
+            $inv['status_label'] = $inv['remaining'] <= 0.009 ? 'Paid' : ($inv['recovered'] > 0.009 ? 'Partial' : 'Unpaid');
             $totalInvoiced = round($totalInvoiced + $inv['amount'], 2);
             if ($inv['remaining'] > 0.009) $pending++;
         }
         unset($inv);
 
-        $outstanding = round($totalInvoiced - $stats['returnCredit'] - $stats['cashReceived'] - $stats['bankReceived'] - $adjCredit + $adjDebit, 2);
-        $totalRecovered = round($stats['cashReceived'] + $stats['bankReceived'] + $stats['returnCredit'] + $adjCredit - $adjDebit, 2);
+        $outstanding = round($totalInvoiced - $stats['returnCredit'] - $stats['cashReceived'] - $stats['bankReceived'] - $totalLinkedExpenses - $adjCredit + $adjDebit, 2);
+        $totalRecovered = round($stats['cashReceived'] + $stats['bankReceived'] + $stats['returnCredit'] + $totalLinkedExpenses + $adjCredit - $adjDebit, 2);
 
         return [
             'stats' => $stats, 'invoices' => $invoices,
             'total_invoiced' => $totalInvoiced, 'total_paid' => round(array_sum(array_column($invoices, 'paid')), 2),
             'total_return_credit' => round(array_sum(array_column($invoices, 'returned')), 2),
+            'total_linked_expenses' => $totalLinkedExpenses,
             'cash_received' => $stats['cashReceived'], 'bank_received' => $stats['bankReceived'],
             'return_credit' => $stats['returnCredit'], 'adjustment_credit' => $adjCredit, 'adjustment_debit' => $adjDebit,
             'total_recovered' => $totalRecovered, 'outstanding' => $outstanding, 'pending_invoices' => $pending,
             'on_account_payment' => $pools['paid'], 'on_account_return' => $pools['returned'],
         ];
+    }
+
+    /** Invoice-wise rows for the Salesman Expenses page.
+     *  Every posted product-issue invoice appears automatically, with its salesman, product
+     *  lines/quantities, posted expenses and the exact remaining payable for that invoice only. */
+    private static function expenseInvoiceRows(int $smId, string $invoiceNo, string $from, string $to): array {
+        CustomerDelivery::ensureSchema();
+        Posting::ensureExpenseInvoiceSchema();
+
+        $where = ["i.issue_type = 'credit_issue'", "i.status = 'posted'"];
+        $params = [];
+        if ($smId > 0) { $where[] = 'i.salesman_id = ?'; $params[] = $smId; }
+        if ($from !== '') { $where[] = 'i.date >= ?'; $params[] = $from; }
+        if ($to !== '') { $where[] = 'i.date <= ?'; $params[] = $to; }
+        if ($invoiceNo !== '') {
+            $where[] = '(i.issue_no LIKE ? OR inv.invoice_no LIKE ?)';
+            $like = '%' . $invoiceNo . '%';
+            $params[] = $like; $params[] = $like;
+        }
+
+        $headers = db_all("SELECT i.id, i.issue_no, i.sales_invoice_id, i.date, i.total_payable, i.payment_status,
+                i.customer_id, s.id AS salesman_id, s.code AS salesman_code, s.name AS salesman_name,
+                inv.invoice_no AS sales_invoice_no, c.name AS customer_name
+            FROM salesman_issues i
+            JOIN salesmen s ON s.id = i.salesman_id
+            LEFT JOIN sales_invoices inv ON inv.id = i.sales_invoice_id
+            LEFT JOIN customers c ON c.id = i.customer_id
+            WHERE " . implode(' AND ', $where) . "
+            ORDER BY i.date DESC, i.id DESC", $params);
+        if (!$headers) return ['invoices' => [], 'daily_expenses' => 0.0];
+
+        $ids = array_map('intval', array_column($headers, 'id'));
+        $ph = implode(',', array_fill(0, count($ids), '?'));
+        $itemRows = db_all("SELECT sii.issue_id, sii.product_id, sii.qty, sii.paid_qty, sii.bonus_qty,
+                sii.issue_rate, sii.line_payable, p.sku, p.name, COALESCE(u.short, '') AS unit_short
+            FROM salesman_issue_items sii
+            JOIN products p ON p.id = sii.product_id
+            LEFT JOIN units u ON u.id = p.unit_id
+            WHERE sii.issue_id IN ($ph) ORDER BY sii.id", $ids);
+        $itemsByIssue = [];
+        foreach ($itemRows as $it) { $itemsByIssue[(int)$it['issue_id']][] = $it; }
+
+        $expensesByIssue = [];
+        foreach (db_all("SELECT salesman_issue_id, SUM(amount) AS amt FROM salesman_expenses
+                WHERE status = 'posted' AND salesman_issue_id IS NOT NULL GROUP BY salesman_issue_id", []) as $row) {
+            $expensesByIssue[(int)$row['salesman_issue_id']] = round((float)$row['amt'], 2);
+        }
+        $paidByIssue = [];
+        foreach (db_all("SELECT spa.issue_id, SUM(spa.amount) AS amt
+                FROM salesman_payment_allocations spa JOIN salesman_payments sp ON sp.id = spa.payment_id
+                WHERE sp.status = 'posted' GROUP BY spa.issue_id", []) as $row) {
+            $paidByIssue[(int)$row['issue_id']] = round((float)$row['amt'], 2);
+        }
+        $returnsByIssue = [];
+        foreach (db_all("SELECT ri.related_issue_id, SUM(sii.line_payable) AS amt
+                FROM salesman_issues ri JOIN salesman_issue_items sii ON sii.issue_id = ri.id
+                WHERE ri.issue_type = 'salesman_return' AND ri.status <> 'reversed'
+                  AND ri.related_issue_id IS NOT NULL AND COALESCE(sii.return_condition, 'good') = 'good'
+                GROUP BY ri.related_issue_id", []) as $row) {
+            $returnsByIssue[(int)$row['related_issue_id']] = round((float)$row['amt'], 2);
+        }
+
+        $invoices = [];
+        foreach ($headers as $h) {
+            $lines = $itemsByIssue[(int)$h['id']] ?? [];
+            $amount = 0.0; $products = []; $quantities = [];
+            foreach ($lines as $it) {
+                $amount += (float)$it['line_payable'];
+                $products[] = trim((string)$it['name'] . ' (' . (string)$it['sku'] . ')');
+                $qty = round((float)$it['qty'], 3);
+                $bonus = round((float)$it['bonus_qty'], 3);
+                $decimals = (abs($qty - round($qty)) > 0.0001) ? 2 : 0;
+                $unit = trim((string)$it['unit_short']);
+                $qtyLabel = number_format($qty, $decimals, '.', '') . ($unit !== '' ? ' ' . $unit : '');
+                if ($bonus > 0) {
+                    $bonusDecimals = (abs($bonus - round($bonus)) > 0.0001) ? 2 : 0;
+                    $qtyLabel .= ' + ' . number_format($bonus, $bonusDecimals, '.', '') . ' bonus';
+                }
+                $quantities[] = $qtyLabel;
+            }
+            $amount = round($amount > 0 ? $amount : (float)$h['total_payable'], 2);
+            if ($amount <= 0 && (float)$h['total_payable'] <= 0) continue; // bonus-only / non-payable issue
+            $expenses = round($expensesByIssue[(int)$h['id']] ?? 0, 2);
+            $paid = round($paidByIssue[(int)$h['id']] ?? 0, 2);
+            $returned = round($returnsByIssue[(int)$h['id']] ?? 0, 2);
+            $invoices[] = [
+                'id' => (int)$h['id'], 'invoice_id' => (int)($h['sales_invoice_id'] ?? 0),
+                'invoice_no' => (string)($h['sales_invoice_no'] ?: $h['issue_no']),
+                'issue_no' => (string)$h['issue_no'], 'date' => (string)$h['date'],
+                'salesman_id' => (int)$h['salesman_id'], 'salesman_code' => (string)$h['salesman_code'],
+                'salesman_name' => (string)$h['salesman_name'],
+                'customer_name' => (string)($h['customer_name'] ?? ''),
+                'products' => $products, 'quantities' => $quantities,
+                'amount' => $amount, 'expenses' => $expenses, 'paid' => $paid,
+                'returned' => $returned, 'remaining' => round($amount - $expenses - $paid - $returned, 2),
+            ];
+        }
+
+        $dailyWhere = "e.status = 'posted' AND e.salesman_issue_id IS NOT NULL";
+        $dailyParams = [];
+        if ($smId > 0) { $dailyWhere .= ' AND e.salesman_id = ?'; $dailyParams[] = $smId; }
+        if ($from !== '') { $dailyWhere .= ' AND e.date >= ?'; $dailyParams[] = $from; }
+        if ($to !== '') { $dailyWhere .= ' AND e.date <= ?'; $dailyParams[] = $to; }
+        if ($invoiceNo !== '') {
+            $dailyWhere .= ' AND (i.issue_no LIKE ? OR inv.invoice_no LIKE ?)';
+            $like = '%' . $invoiceNo . '%';
+            $dailyParams[] = $like; $dailyParams[] = $like;
+        }
+        $dailyExpenses = (float)db_val("SELECT COALESCE(SUM(e.amount),0)
+            FROM salesman_expenses e
+            LEFT JOIN salesman_issues i ON i.id = e.salesman_issue_id
+            LEFT JOIN sales_invoices inv ON inv.id = i.sales_invoice_id
+            WHERE $dailyWhere", $dailyParams);
+
+        return ['invoices' => $invoices, 'daily_expenses' => round($dailyExpenses, 2)];
     }
 
     /** Allocate one payment across invoices. Manual amounts are honoured first; the rest goes oldest-first. */
@@ -1240,10 +1837,12 @@ final class SalesmenController {
             ];
         }
 
-        $payRows = db_all("SELECT p.*, ca.name AS cash_account, ba.name AS bank_account
+        $payRows = db_all("SELECT p.*, ca.name AS cash_account, ba.name AS bank_account, cs.name AS collector, csm.code AS collector_code
             FROM salesman_payments p
             LEFT JOIN cash_bank_accounts ca ON ca.id = p.cash_account_id
             LEFT JOIN cash_bank_accounts ba ON ba.id = p.bank_account_id
+            LEFT JOIN salesmen cs ON cs.id = p.collected_by_salesman_id
+            LEFT JOIN salesmen csm ON csm.id = p.collected_by_salesman_id
             WHERE p.salesman_id = ? AND p.status = 'posted'", [$smId]);
         $allocationByPayment = [];
         foreach (db_all("SELECT spa.payment_id, spa.issue_id, spa.amount, i.issue_no
@@ -1272,6 +1871,7 @@ final class SalesmenController {
                         'goods' => 0.0, 'cash' => round($cash * $share, 2), 'bank' => round($bank * $share, 2),
                         'return_credit' => 0.0, 'adjustment' => 0.0, 'method' => $method,
                         'reference' => $ref, 'notes' => $notes, 'payment_id' => (int)$p['id'],
+                        'collector' => trim((string)($p['collector_code'] ?? '') . ' ' . (string)($p['collector'] ?? '')),
                     ];
                 }
             } else {
@@ -1281,6 +1881,7 @@ final class SalesmenController {
                     'goods' => 0.0, 'cash' => $cash, 'bank' => $bank, 'return_credit' => 0.0,
                     'adjustment' => 0.0, 'method' => $method, 'reference' => $ref, 'notes' => $notes,
                     'payment_id' => (int)$p['id'],
+                    'collector' => trim((string)($p['collector_code'] ?? '') . ' ' . (string)($p['collector'] ?? '')),
                 ];
             }
         }
@@ -1302,6 +1903,7 @@ final class SalesmenController {
                 'goods' => 0.0, 'cash' => $c, 'bank' => $b, 'return_credit' => 0.0, 'adjustment' => 0.0,
                 'method' => ($c > 0 && $b > 0) ? 'split' : ($b > 0 ? 'bank' : 'cash'),
                 'reference' => '', 'notes' => (string)($lp['notes'] ?? ''), 'payment_id' => null,
+                'collector' => '',
             ];
         }
 
@@ -1394,7 +1996,7 @@ final class SalesmenController {
             if (!Auth::can('salesmen.settle')) { http_response_code(403); exit('Forbidden'); }
             require_post(); csrf_verify();
             if (inp('recovery_action') === 'return') self::recordRecoveryReturn($sm);
-            else self::recordPayment($sm);
+            else self::recordPayment($sm, '', 'recovery');
             return;
         }
         $data = self::recoveryData((int)$id);
@@ -1484,8 +2086,9 @@ final class SalesmenController {
         return round($rate, 2);
     }
 
-    /** Goods Returned from inside the Recovery tab. Posts stock + ledger through the existing return engine. */
-    private static function recordRecoveryReturn(array $sm, string $back = ''): void {
+    /** Goods Returned from the Recovery tab or the Salesman Account page. Posts stock + ledger through the existing return engine. */
+    private static function recordRecoveryReturn(array $sm, string $back = '', bool $requireInvoice = false): void {
+        CustomerDelivery::ensureSchema();
         $id = (int)$sm['id'];
         if ($back === '') $back = 'salesmen/' . $id . '/recovery';
         $date = inp('date');
@@ -1496,7 +2099,33 @@ final class SalesmenController {
         $condition = inp('return_condition') === 'damaged' ? 'damaged' : 'good';
         $reference = trim(inp('reference'));
         $notes = trim(inp('notes'));
+        $customerId = intv(inp('customer_id')) ?: 0;
+
+        // A good return against an invoice also credits that invoice's customer ledger.
+        // The customer is taken from the original issue, never from a free-text field.
+        $returnCustomerId = 0;
+        $returnInvoiceId = 0;
+        if ($relatedId > 0) {
+            $orig = db_one("SELECT i.customer_id, i.sales_invoice_id, ic.name AS invoice_customer_name
+                FROM salesman_issues i LEFT JOIN customers ic ON ic.id = i.customer_id
+                WHERE i.id = ? AND i.salesman_id = ? AND i.issue_type = 'credit_issue' AND i.status = 'posted'", [$relatedId, $id]);
+            $returnCustomerId = (int)($orig['customer_id'] ?? 0);
+            $returnInvoiceId = (int)($orig['sales_invoice_id'] ?? 0);
+            if (!$returnCustomerId) {
+                $returnCustomerId = (int)db_val('SELECT customer_id FROM customer_deliveries WHERE salesman_issue_id = ? AND customer_id IS NOT NULL ORDER BY id DESC LIMIT 1', [$relatedId]);
+            }
+        }
+
         $vanId = (int)($sm['warehouse_id'] ?? 0);
+        if (!$vanId) {
+            $branchId = (int)db_val('SELECT id FROM branches WHERE is_main = 1 LIMIT 1');
+            $whCode = 'WH-' . $sm['code'];
+            $vanId = (int)db_val('SELECT id FROM warehouses WHERE code = ?', [$whCode]);
+            if (!$vanId) {
+                $vanId = db_insert('warehouses', ['branch_id' => $branchId ?: null, 'code' => $whCode, 'name' => $sm['name'] . ' — Sales Stock', 'type' => 'salesman', 'is_default' => 0, 'is_active' => 1, 'created_at' => now_local()]);
+            }
+            db_exec('UPDATE salesmen SET warehouse_id = ? WHERE id = ?', [$vanId, $id]);
+        }
 
         if (!$productId || $qty <= 0) { flash('error', __('Select a product and enter the returned quantity in Packets.')); redirect($back); }
         if (db_val('SELECT kind FROM products WHERE id = ?', [$productId]) !== 'finished') {
@@ -1507,15 +2136,40 @@ final class SalesmenController {
         if ($qty > $available + 1e-6) {
             flash('error', __('Return quantity exceeds van stock (') . qty($available) . ' ' . __('Packets') . ').'); redirect($back);
         }
+        if ($requireInvoice && $relatedId <= 0) {
+            flash('error', __('Select the original Goods Issue invoice for this return.')); redirect($back);
+        }
         $rate = self::originalIssueRate($id, $productId, $relatedId);
         if ($rate < 0) { flash('error', __('The selected invoice does not contain this product.')); redirect($back); }
+        if ($relatedId > 0) {
+            $issuedOnInv = (float)db_val("SELECT COALESCE(SUM(qty),0) FROM salesman_issue_items WHERE issue_id = ? AND product_id = ?", [$relatedId, $productId]);
+            $retOnInv = (float)db_val("SELECT COALESCE(SUM(sii.qty),0) FROM salesman_issue_items sii JOIN salesman_issues ri ON ri.id = sii.issue_id WHERE ri.related_issue_id = ? AND ri.issue_type = 'salesman_return' AND ri.status <> 'reversed' AND sii.product_id = ?", [$relatedId, $productId]);
+            $remOnInv = round($issuedOnInv - $retOnInv, 3);
+            if ($qty > $remOnInv + 1e-6) {
+                flash('error', sprintf(__('Return quantity (%s) exceeds remaining returnable quantity on this invoice (%s Packets).'), qty($qty), qty(max(0, $remOnInv))));
+                redirect($back);
+            }
+        }
         if ($condition === 'good' && $rate <= 0) { flash('error', __('No applicable issue rate found for this product.')); redirect($back); }
         $credit = $condition === 'good' ? round($qty * $rate, 2) : 0.0;
         $note = trim(($reference !== '' ? 'Ref: ' . $reference : '') . ($notes !== '' ? (($reference !== '' ? ' — ' : '') . $notes) : ''));
 
+        // Snapshot the selected invoice's outstanding balance before this return is posted.
+        // The history must show the adjusted invoice balance, not the customer's overall ledger balance.
+        $invoiceRemainingBefore = 0.0;
+        if ($relatedId > 0) {
+            $preReturn = self::recoveryData($id);
+            foreach ($preReturn['invoices'] as $preInv) {
+                if ((int)$preInv['id'] === $relatedId) {
+                    $invoiceRemainingBefore = (float)$preInv['remaining'];
+                    break;
+                }
+            }
+        }
+
         try {
             $returnId = 0;
-            Database::transaction(function () use ($id, $vanId, $date, $productId, $qty, $rate, $credit, $condition, $note, $relatedId, &$returnId) {
+            Database::transaction(function () use ($id, $vanId, $date, $productId, $qty, $rate, $credit, $condition, $note, $relatedId, $returnCustomerId, $returnInvoiceId, $invoiceRemainingBefore, &$returnId) {
                 $returnId = db_insert('salesman_issues', [
                     'issue_no' => 'SRT-' . date('YmdHis') . '-' . bin2hex(random_bytes(3)),
                     'salesman_id' => $id, 'from_warehouse_id' => $vanId, 'date' => $date,
@@ -1532,7 +2186,24 @@ final class SalesmenController {
                     'bonus_cost' => 0, 'return_condition' => $condition,
                 ]);
                 Posting::postSalesmanReturn($returnId);
-                audit('create', 'salesman_issues', $returnId, 'Recovery goods return ' . qty($qty) . ' Packets, credit ' . money($credit) . ' (' . $condition . ')');
+                if ($condition === 'good' && $credit > 0 && $returnCustomerId > 0) {
+                    db_insert('salesman_return_customer_credits', [
+                        'return_id' => $returnId,
+                        'customer_id' => $returnCustomerId,
+                        'salesman_id' => $id,
+                        'related_issue_id' => $relatedId > 0 ? $relatedId : null,
+                        'sales_invoice_id' => $returnInvoiceId ?: null,
+                        'date' => $date,
+                        'qty' => $qty,
+                        'rate' => $rate,
+                        'amount' => $credit,
+                        'balance_after' => round(max(0, $invoiceRemainingBefore - $credit), 2),
+                        'notes' => $note ?: null,
+                        'created_at' => now_local(),
+                    ]);
+                }
+                if ($returnInvoiceId > 0) CustomerDelivery::syncInvoiceBalances($returnInvoiceId);
+                audit('create', 'salesman_issues', $returnId, 'Recovery goods return ' . qty($qty) . ' Packets, credit ' . money($credit) . ' (' . $condition . ')' . ($returnCustomerId ? ' — customer ledger credited' : ''));
             });
             flash('success', $condition === 'good'
                 ? sprintf(__('Goods return posted — %s Packets credited Rs %s at the original issue rate; saleable stock returned to Main Warehouse.'), qty($qty), money($credit, false))
@@ -1557,10 +2228,36 @@ final class SalesmenController {
         $issueRate = round(num(inp('issue_rate')), 2);
         $reference = trim(inp('reference'));
         $notes = trim(inp('notes'));
+        $customerId = intv(inp('customer_id')) ?: 0;
+        $area = trim((string)inp('area'));
+        $areaId = 0;
+        if ($area !== '') {
+            $areaRow = Database::driver() === 'sqlite'
+                ? db_one('SELECT id FROM areas WHERE name = ? COLLATE NOCASE ORDER BY id LIMIT 1', [$area])
+                : db_one('SELECT id FROM areas WHERE name = ? ORDER BY id LIMIT 1', [$area]);
+            $areaId = (int)($areaRow['id'] ?? 0);
+        }
         $vanId = (int)($sm['warehouse_id'] ?? 0);
+        if (!$vanId) {
+            $branchId = (int)db_val('SELECT id FROM branches WHERE is_main = 1 LIMIT 1');
+            $whCode = 'WH-' . $sm['code'];
+            $vanId = (int)db_val('SELECT id FROM warehouses WHERE code = ?', [$whCode]);
+            if (!$vanId) {
+                $vanId = db_insert('warehouses', ['branch_id' => $branchId ?: null, 'code' => $whCode, 'name' => $sm['name'] . ' — Sales Stock', 'type' => 'salesman', 'is_default' => 0, 'is_active' => 1, 'created_at' => now_local()]);
+            }
+            db_exec('UPDATE salesmen SET warehouse_id = ? WHERE id = ?', [$vanId, $id]);
+        }
 
         if (!$productId || $totalQty <= 0) {
             flash('error', __('Select a product and enter regular or bonus quantity in Packets.'));
+            redirect($back);
+        }
+        if ($customerId <= 0 || !db_val('SELECT 1 FROM customers WHERE id = ? AND is_active = 1', [$customerId])) {
+            flash('error', __('Select the customer for this goods issue.'));
+            redirect($back);
+        }
+        if ($area === '') {
+            flash('error', __('Select the area for this goods issue.'));
             redirect($back);
         }
         if ($paidQty > 0 && $issueRate <= 0) {
@@ -1587,7 +2284,8 @@ final class SalesmenController {
 
         try {
             $issueId = 0;
-            Database::transaction(function () use ($sm, $id, $fromWh, $vanId, $date, $productId, $paidQty, $bonusQty, $totalQty, $issueRate, $linePayable, $note, &$issueId) {
+            if ($customerId > 0) CustomerDelivery::ensureSchema();
+            Database::transaction(function () use ($sm, $id, $fromWh, $vanId, $date, $productId, $paidQty, $bonusQty, $totalQty, $issueRate, $linePayable, $note, $customerId, $area, $areaId, &$issueId) {
                 $issueNo = 'SI-' . date('YmdHis') . '-' . bin2hex(random_bytes(3));
                 $cost = Inventory::avgCost($productId, $fromWh);
                 $bonusCost = round($bonusQty * $cost, 2);
@@ -1604,6 +2302,10 @@ final class SalesmenController {
                     'bonus_scheme' => $bonusQty > 0 ? 'Direct Issue' : null,
                     'bonus_reason' => $bonusQty > 0 ? ($note ?: 'Bonus goods') : null,
                     'notes' => $note ?: null,
+                    'customer_id' => $customerId,
+                    'area' => $area,
+                    'area_id' => $areaId ?: null,
+                    'payment_status' => 'unpaid',
                     'created_by' => (int)($_SESSION['user_id'] ?? 0),
                     'created_at' => now_local(),
                 ]);
@@ -1624,7 +2326,30 @@ final class SalesmenController {
                 audit('create', 'salesman_issues', $issueId, "Goods issued: $totalQty Packets (paid $paidQty @ Rs $issueRate, bonus $bonusQty), payable Rs $linePayable");
             });
 
-            flash('success', sprintf(__('Goods successfully issued — %s Packets transferred to %s (Payable: Rs %s, Bonus: %s Packets).'), qty($totalQty), e($sm['name']), money($linePayable, false), qty($bonusQty)));
+            $invoiceId = (int)db_val('SELECT sales_invoice_id FROM salesman_issues WHERE id = ?', [$issueId]);
+            if ($customerId > 0 && $issueId > 0) {
+                CustomerDelivery::recordDelivery([
+                    'customer_id' => $customerId,
+                    'salesman_id' => $id,
+                    'salesman_issue_id' => $issueId,
+                    'sales_invoice_id' => $invoiceId ?: null,
+                    'date' => $date,
+                    'notes' => $note ?: 'Linked from Goods Issue',
+                    'items' => [[
+                        'product_id' => $productId,
+                        'qty' => $totalQty,
+                        'rate' => $issueRate,
+                    ]],
+                ], (int)($_SESSION['user_id'] ?? 0), false);
+            }
+
+            $customerName = (string)db_val('SELECT name FROM customers WHERE id = ?', [$customerId]);
+            $invoiceNo = $invoiceId > 0 ? (string)db_val('SELECT invoice_no FROM sales_invoices WHERE id = ?', [$invoiceId]) : '';
+            flash('success', sprintf(__('Goods issued to %s in %s under credit invoice %s — %s Packets assigned to %s (Payable: Rs %s, Bonus: %s Packets).'), e($customerName), e($area), e($invoiceNo ?: ('#' . $issueId)), qty($totalQty), e($sm['name']), money($linePayable, false), qty($bonusQty)));
+            if (inp('issue_and_print') === '1' && $issueId > 0) {
+                if ($invoiceId > 0) redirect('sales/invoices/' . $invoiceId, ['autoprint' => 1]);
+                redirect('salesmen/' . $id . '/issues/' . $issueId . '/view', ['autoprint' => 1]);
+            }
         } catch (Throwable $e) {
             error_log('direct goods issue: ' . $e->getMessage());
             flash('error', __('Goods issue failed: ') . $e->getMessage());
@@ -1632,7 +2357,9 @@ final class SalesmenController {
         redirect($back);
     }
 
-    private static function recordPayment(array $sm, string $back = ''): void {
+    private static function recordPayment(array $sm, string $back = '', string $entryType = 'collection', bool $requireInvoice = false): void {
+        Posting::ensureExpenseInvoiceSchema();
+        $entryType = in_array($entryType, ['collection', 'recovery'], true) ? $entryType : 'collection';
         $id = (int)$sm['id'];
         if ($back === '') $back = 'salesmen/' . $id . '/recovery';
         $userId = (int)($_SESSION['user_id'] ?? 0);
@@ -1646,6 +2373,12 @@ final class SalesmenController {
         $bankRef = trim(inp('bank_reference'));
         $notes = trim(inp('notes'));
         $idem = trim(inp('idem_key'));
+        $customerId = intv(inp('customer_id')) ?: 0;
+        $collectedBy = intv(inp('collected_by_salesman_id')) ?: $id;
+        if ($collectedBy <= 0 || !db_val('SELECT 1 FROM salesmen WHERE id = ? AND is_active = 1 AND COALESCE(is_archived,0) = 0', [$collectedBy])) {
+            flash('error', __('Select an active salesman who collected this payment.'));
+            redirect($back);
+        }
 
         $errors = [];
         if ($total <= 0) $errors[] = 'Total payment must be positive.';
@@ -1662,46 +2395,198 @@ final class SalesmenController {
         }
         if ($errors) { flash('error', implode(' ', $errors)); redirect($back); }
 
-        // Invoice allocation: manual where supplied, otherwise oldest invoice first. Leftovers stay on account.
-        $mode = inp('allocation_mode') === 'manual' ? 'manual' : 'auto';
-        $manual = [];
-        if ($mode === 'manual' && is_array($_POST['allocations'] ?? null)) {
-            foreach ($_POST['allocations'] as $iid => $amt) $manual[(int)$iid] = num($amt);
-        }
         $recovery = self::recoveryData($id);
-        $allocation = self::allocatePaymentAmount($recovery['invoices'], $total, $manual);
+        $selectedInvId = intv(inp('invoice_id'));
+        $foundInv = null;
+        if ($selectedInvId > 0) {
+            foreach ($recovery['invoices'] as $ri) {
+                if ((int)$ri['id'] === $selectedInvId) { $foundInv = $ri; break; }
+            }
+        }
+        $allocation = null;
+        if ($requireInvoice) {
+            // Account-page collections are always tied to one selected customer invoice.
+            if ($customerId <= 0) {
+                flash('error', __('Select the customer for this collection.'));
+                redirect($back);
+            }
+            if ($selectedInvId <= 0 || !$foundInv) {
+                flash('error', __('Select the customer and the unpaid/partially-paid invoice for this collection.'));
+                redirect($back);
+            }
+            if ((float)$foundInv['remaining'] <= 0.009) {
+                flash('error', sprintf(__('Invoice %s is already fully paid.'), e($foundInv['issue_no'])));
+                redirect($back);
+            }
+            if ((int)$foundInv['customer_id'] > 0 && $customerId !== (int)$foundInv['customer_id']) {
+                flash('error', __('The selected customer does not match this invoice.'));
+                redirect($back);
+            }
+            if ($total > (float)$foundInv['remaining'] + 0.009) {
+                flash('error', sprintf(__('Payment (Rs %s) exceeds remaining balance on invoice %s (Rs %s).'), number_format($total, 2), e($foundInv['issue_no']), number_format((float)$foundInv['remaining'], 2)));
+                redirect($back);
+            }
+            $allocation = self::allocatePaymentAmount($recovery['invoices'], $total, [$selectedInvId => $total]);
+        } else {
+            // Legacy Recovery tab still supports automatic oldest-first allocation.
+            $mode = inp('allocation_mode') === 'manual' ? 'manual' : 'auto';
+            $manual = [];
+            if ($mode === 'manual') {
+                foreach (($_POST['allocations'] ?? []) as $iid => $amt) {
+                    $iid = (int)$iid; $amt = round(num($amt), 2);
+                    if ($iid > 0 && $amt > 0) $manual[$iid] = $amt;
+                }
+            }
+            $allocation = self::allocatePaymentAmount($recovery['invoices'], $total, $manual);
+        }
         if (isset($allocation['error'])) { flash('error', $allocation['error']); redirect($back); }
 
         if ($idem !== '' && idempotency_seen($back, $idem, $userId)) { flash('info', __('Duplicate submission detected — the payment was already recorded.')); redirect($back); }
 
         $method = ($cash > 0 && $bank > 0) ? 'split' : ($bank > 0 ? 'bank' : 'cash');
         try {
-            Database::transaction(function () use ($sm, $id, $date, $total, $cash, $bank, $cashAcct, $bankAcct, $bankRef, $notes, $method, $userId, $idem, $allocation, &$pid) {
-                $pid = db_insert('salesman_payments', ['salesman_id' => $id, 'date' => $date, 'total_amount' => $total, 'cash_amount' => $cash, 'bank_amount' => $bank, 'cash_account_id' => $cashAcct ?: null, 'bank_account_id' => $bankAcct ?: null, 'bank_reference' => $bankRef ?: null, 'payment_method' => $method, 'notes' => $notes ?: null, 'received_by' => $userId ?: null, 'idem_key' => $idem !== '' ? $idem : bin2hex(random_bytes(12)), 'status' => 'posted', 'created_by' => $userId ?: null, 'created_at' => now_local()]);
+            Database::transaction(function () use ($sm, $id, $date, $total, $cash, $bank, $cashAcct, $bankAcct, $bankRef, $notes, $method, $userId, $idem, $allocation, $entryType, $recovery, $selectedInvId, $foundInv, $collectedBy, &$pid) {
+                $pid = db_insert('salesman_payments', ['salesman_id' => $id, 'collected_by_salesman_id' => $collectedBy, 'date' => $date, 'entry_type' => $entryType, 'total_amount' => $total, 'cash_amount' => $cash, 'bank_amount' => $bank, 'cash_account_id' => $cashAcct ?: null, 'bank_account_id' => $bankAcct ?: null, 'bank_reference' => $bankRef ?: null, 'payment_method' => $method, 'notes' => $notes ?: null, 'received_by' => $userId ?: null, 'idem_key' => $idem !== '' ? $idem : bin2hex(random_bytes(12)), 'status' => 'posted', 'created_by' => $userId ?: null, 'created_at' => now_local()]);
                 $lines = [];
                 if ($cash > 0) $lines[] = ['account' => Posting::accountGl($cashAcct), 'debit' => $cash, 'memo' => 'Salesman payment cash — ' . $sm['name']];
                 if ($bank > 0) $lines[] = ['account' => Posting::accountGl($bankAcct), 'debit' => $bank, 'memo' => 'Salesman payment bank — ' . $sm['name']];
-                $lines[] = ['account' => 'SM_RECEIVABLE', 'credit' => $total, 'memo' => 'Salesman payment — ' . $sm['name']];
+                $creditCustomerId = (int)db_val('SELECT customer_id FROM sales_invoices WHERE id = ?', [(int)($foundInv['invoice_id'] ?? 0)]);
+                if ($creditCustomerId > 0 && (int)($foundInv['invoice_id'] ?? 0) > 0) {
+                    CustomerDelivery::ensureSchema();
+                    db_insert('salesman_collections', [
+                        'collection_no' => 'SC-' . date('YmdHis') . '-' . bin2hex(random_bytes(3)),
+                        'salesman_id' => $collectedBy,
+                        'customer_id' => $creditCustomerId,
+                        'date' => $date,
+                        'sales_invoice_id' => (int)$foundInv['invoice_id'],
+                        'amount' => $total,
+                        'cash_amount' => $cash,
+                        'bank_amount' => $bank,
+                        'payment_method' => $method,
+                        'account_id' => $bank > 0 ? ($bankAcct ?: null) : ($cashAcct ?: null),
+                        'reference' => $bankRef ?: null,
+                        'notes' => $notes ?: ('Collection against ' . ($foundInv['issue_no'] ?? '')),
+                        'created_by' => $userId ?: null,
+                        'created_at' => now_local(),
+                    ]);
+                }
+                $lines[] = $creditCustomerId > 0
+                    ? ['account' => 'AR', 'credit' => $total, 'customer_id' => $creditCustomerId, 'memo' => 'Customer collection against invoice ' . ($foundInv['issue_no'] ?? ('#' . $selectedInvId))]
+                    : ['account' => 'SM_RECEIVABLE', 'credit' => $total, 'memo' => 'Salesman payment — ' . $sm['name']];
                 $journalId = Accounting::postEntry($lines, ['date' => $date, 'voucher_type' => 'SP', 'reference_type' => 'salesman_payment', 'reference_id' => $pid, 'memo' => 'Salesman goods payment — ' . $sm['name'], 'idem_key' => 'salesman_payment:' . $pid]);
                 $entryNo = db_val('SELECT entry_no FROM journal_entries WHERE id = ?', [$journalId]);
                 $prev = (float)db_val('SELECT COALESCE(SUM(debit) - SUM(credit),0) FROM salesman_ledger WHERE salesman_id = ?', [$id]);
                 db_insert('salesman_ledger', ['salesman_id' => $id, 'date' => $date, 'doc_type' => 'payment', 'doc_id' => $pid, 'doc_no' => $entryNo, 'debit' => 0, 'credit' => $total, 'balance' => round($prev - $total, 2), 'notes' => ($notes ?: 'Goods payment') . ' (' . strtoupper($method) . ')', 'created_by' => $userId ?: null, 'created_at' => now_local()]);
                 db_exec('UPDATE salesman_payments SET journal_entry_id = ?, receipt_no = ? WHERE id = ?', [$journalId, $entryNo, $pid]);
+                $invoiceByIssue = [];
+                foreach ($recovery['invoices'] as $ri) $invoiceByIssue[(int)$ri['id']] = (int)($ri['invoice_id'] ?? 0);
                 foreach ($allocation['allocations'] as $issueId => $amount) {
                     if ($amount <= 0) continue;
+                    $linkedInvoice = (int)($invoiceByIssue[(int)$issueId] ?? 0);
                     db_insert('salesman_payment_allocations', [
-                        'payment_id' => $pid, 'issue_id' => (int)$issueId, 'salesman_id' => $id,
+                        'payment_id' => $pid, 'issue_id' => (int)$issueId,
+                        'sales_invoice_id' => $linkedInvoice ?: null,
+                        'salesman_id' => $id,
                         'amount' => round($amount, 2), 'created_at' => now_local(),
                     ]);
+                    Posting::syncSalesmanIssuePaymentStatus((int)$issueId);
                 }
                 audit('payment', 'salesman_payments', $pid, 'Salesman goods payment Rs ' . number_format($total, 2) . ' (cash ' . number_format($cash, 2) . ' / bank ' . number_format($bank, 2) . '); allocated to ' . count($allocation['allocations']) . ' invoice(s)');
                 try { Notifications::notifySalesmanPayment($id, $total, $entryNo ?: ('SP-' . $pid)); } catch (Throwable $e) { error_log('notify salesman payment: ' . $e->getMessage()); }
             });
-            $extra = $allocation['unallocated'] > 0.009 ? ' ' . sprintf(__('Rs %s kept on account (no outstanding invoice).'), money($allocation['unallocated'], false)) : '';
-            flash('success', sprintf(__('Payment received and posted — receipt %s generated, allocated across %d invoice(s).'), db_val('SELECT receipt_no FROM salesman_payments WHERE id = ?', [$pid]), count($allocation['allocations'])) . $extra);
+            $after = self::recoveryData($id);
+            $afterInv = null;
+            foreach ($after['invoices'] as $ri) if ((int)$ri['id'] === $selectedInvId) { $afterInv = $ri; break; }
+            $receiptNo = (string)db_val('SELECT receipt_no FROM salesman_payments WHERE id = ?', [$pid]);
+            flash('success', sprintf(
+                __('Collection posted against invoice %s — receipt %s, paid Rs %s, remaining Rs %s (%s).'),
+                e($foundInv['issue_no'] ?? ('#' . $selectedInvId)), e($receiptNo ?: ('SP-' . $pid)), money($total, false),
+                money($afterInv ? $afterInv['remaining'] : 0, false),
+                $afterInv ? $afterInv['status_label'] : 'Paid'
+            ));
         } catch (Throwable $e) {
             error_log('salesman payment: ' . $e->getMessage());
             flash('error', __('Payment could not be posted: ') . $e->getMessage());
+        }
+        redirect($back);
+    }
+
+    /** Invoice-linked business expense recorded from the Salesman Account page.
+     *  Owner/Admin post it immediately; Manager/Accountant submissions wait for approval.
+     */
+    private static function recordAccountExpense(array $sm, string $back = ''): void {
+        Posting::ensureExpenseInvoiceSchema();
+        $id = (int)$sm['id'];
+        if ($back === '') $back = 'salesmen/' . $id . '/account';
+        $isAdmin = is_owner_or_admin();
+
+        $issueId = intv(inp('salesman_issue_id'));
+        $amount = round(num(inp('amount')), 2);
+        $type = in_array(inp('expense_type'), ['food', 'vehicle', 'challan', 'maintenance', 'transport', 'other'], true) ? (string)inp('expense_type') : 'other';
+        $desc = trim((string)inp('description'));
+        $notes = trim((string)inp('notes'));
+        $paymentType = in_array(inp('payment_type'), ['cash', 'bank'], true) ? (string)inp('payment_type') : 'cash';
+        $paidFrom = in_array(inp('paid_from'), ['company', 'collection'], true) ? (string)inp('paid_from') : 'company';
+        $accountId = $paidFrom === 'collection' ? null : (intv(inp('account_id')) ?: null);
+        $date = inp('date');
+        $date = preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) ? $date : today();
+
+        if ($amount <= 0 || $desc === '') {
+            flash('error', __('Description and amount are required.'));
+            redirect($back);
+        }
+        if ($paidFrom === 'company' && !$accountId) {
+            flash('error', __('Choose the company account that paid.'));
+            redirect($back);
+        }
+
+        $recovery = self::recoveryData($id);
+        $selected = null;
+        foreach ($recovery['invoices'] as $inv) {
+            if ((int)$inv['id'] === $issueId && (float)$inv['remaining'] > 0.009) { $selected = $inv; break; }
+        }
+        if (!$selected) {
+            flash('error', __('Select an eligible Goods Issue invoice with an outstanding balance.'));
+            redirect($back);
+        }
+        if ($amount > (float)$selected['remaining'] + 0.009) {
+            flash('error', sprintf(__('Expense amount (Rs %s) exceeds the remaining balance on invoice %s (Rs %s).'), number_format($amount, 2), e($selected['issue_no']), number_format((float)$selected['remaining'], 2)));
+            redirect($back);
+        }
+
+        try {
+            $newId = 0;
+            Database::transaction(function () use ($id, $issueId, $amount, $type, $desc, $paymentType, $accountId, $notes, $paidFrom, $date, $isAdmin, $selected, &$newId) {
+                $newId = db_insert('salesman_expenses', [
+                    'salesman_id' => $id,
+                    'salesman_issue_id' => $issueId,
+                    'sales_invoice_id' => (int)($selected['invoice_id'] ?? 0) ?: null,
+                    'date' => $date,
+                    'expense_type' => $type,
+                    'amount' => $amount,
+                    'description' => $desc,
+                    'payment_type' => $paymentType,
+                    'account_id' => $accountId,
+                    'paid_from' => $paidFrom,
+                    'notes' => $notes ?: null,
+                    'status' => $isAdmin ? 'approved' : 'pending',
+                    'requested_by' => (int)($_SESSION['user_id'] ?? 0),
+                    'approved_by' => $isAdmin ? (int)($_SESSION['user_id'] ?? 0) : null,
+                    'created_at' => now_local(),
+                ]);
+                if ($isAdmin) {
+                    Posting::postSalesmanExpense((int)$newId);
+                    try { Notifications::notifySalesmanExpense((int)$newId); } catch (Throwable $e) { error_log('notify salesman expense: ' . $e->getMessage()); }
+                } else {
+                    Approvals::create('expense', 'salesman_expenses', (int)$newId, $amount, strtoupper($type) . ' expense — ' . $desc, (int)($_SESSION['user_id'] ?? 0));
+                }
+            });
+            flash('success', $isAdmin
+                ? sprintf(__('Expense posted against invoice %s — Rs %s deducted from its remaining balance.'), e($selected['issue_no']), money($amount, false))
+                : __('Expense submitted for approval. It will be deducted from the invoice only after approval.'));
+        } catch (Throwable $e) {
+            error_log('account expense: ' . $e->getMessage());
+            flash('error', __('Expense could not be recorded: ') . $e->getMessage());
         }
         redirect($back);
     }
@@ -2028,6 +2913,503 @@ final class SalesmenController {
             'custClaims' => $custClaims,
             'supplierClaims' => $flat,
             'title' => 'Claims — ' . $sm['name'],
+        ]);
+    }
+
+    /* ============ Salesman-Wise Collection / Payments Tab (All Salesmen) ============ */
+
+    public static function allCollections(): void {
+        CustomerDelivery::ensureSchema();
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+            require_post(); csrf_verify();
+            if (!Auth::can('salesmen.settle')) { http_response_code(403); exit('Forbidden'); }
+            $smId = intv(inp('salesman_id'));
+            $custId = intv(inp('customer_id'));
+            $delId = intv(inp('delivery_id')) ?: null;
+            $date = preg_match('/^\d{4}-\d{2}-\d{2}$/', inp('date')) ? inp('date') : today();
+            $amount = round(num(inp('amount')), 2);
+            $method = strtolower(trim(inp('payment_method', 'cash')));
+            $accountId = intv(inp('account_id')) ?: null;
+            $ref = trim(inp('reference'));
+            $notes = trim(inp('notes'));
+            $idem = trim(inp('idem_key'));
+            try {
+                CustomerDelivery::recordCustomerCollection([
+                    'salesman_id' => $smId,
+                    'customer_id' => $custId,
+                    'delivery_id' => $delId,
+                    'date' => $date,
+                    'amount' => $amount,
+                    'payment_method' => $method,
+                    'account_id' => $accountId,
+                    'reference' => $ref,
+                    'notes' => $notes,
+                    'idem_key' => $idem,
+                ], (int)($_SESSION['user_id'] ?? 0));
+                flash('success', __('Customer collection recorded (Stage A — held by salesman until remitted to company).'));
+            } catch (Throwable $e) {
+                flash('error', $e->getMessage());
+            }
+            redirect('salesmen/collections');
+        }
+
+        $smFilter = intv(inp('salesman_id'));
+        $custFilter = intv(inp('customer_id'));
+        $from = inp('from');
+        $to = inp('to');
+        $method = inp('payment_method');
+        $print = inp('print') === '1';
+
+        $where = ['1=1'];
+        $params = [];
+        if (is_salesman_only()) {
+            $smFilter = my_salesman_id() ?: 0;
+        }
+        if ($smFilter > 0) { $where[] = 'sc.salesman_id = ?'; $params[] = $smFilter; }
+        if ($custFilter > 0) { $where[] = 'sc.customer_id = ?'; $params[] = $custFilter; }
+        if ($from !== '') { $where[] = 'sc.date >= ?'; $params[] = $from; }
+        if ($to !== '') { $where[] = 'sc.date <= ?'; $params[] = $to; }
+        if ($method === 'cash') { $where[] = 'sc.cash_amount > 0'; }
+        elseif ($method === 'bank') { $where[] = 'sc.bank_amount > 0'; }
+
+        $rows = db_all(
+            "SELECT sc.*, s.name AS salesman_name, s.code AS salesman_code,
+                    COALESCE(c.name, sc.contact_name) AS customer_name, c.code AS customer_code,
+                    ca.name AS account_name, cd.delivery_no, u.username AS entered_by_name
+               FROM salesman_collections sc
+               JOIN salesmen s ON s.id = sc.salesman_id
+               LEFT JOIN customers c ON c.id = sc.customer_id
+               LEFT JOIN cash_bank_accounts ca ON ca.id = sc.account_id
+               LEFT JOIN customer_deliveries cd ON cd.id = sc.delivery_id
+               LEFT JOIN users u ON u.id = sc.created_by
+              WHERE " . implode(' AND ', $where) . "
+              ORDER BY sc.date DESC, sc.id DESC LIMIT 300",
+            $params
+        );
+
+        $salesmen = db_all('SELECT id, name FROM salesmen WHERE is_active = 1 ORDER BY name');
+        $customers = db_all('SELECT id, code, name, salesman_id FROM customers WHERE is_active = 1 AND COALESCE(is_archived,0) = 0 ORDER BY name');
+        $bankAccounts = db_all("SELECT id, name FROM cash_bank_accounts WHERE is_active = 1 AND type = 'bank' ORDER BY name");
+        $deliveries = db_all("SELECT cd.id, cd.delivery_no, cd.customer_id, cd.salesman_id, cd.total_amount, cd.amount_received, c.name AS customer_name FROM customer_deliveries cd JOIN customers c ON c.id = cd.customer_id WHERE cd.status = 'posted' ORDER BY cd.date DESC, cd.id DESC LIMIT 200");
+
+        // Per-salesman holdings summary
+        $smHoldings = [];
+        foreach ($salesmen as $smRow) {
+            if ($smFilter > 0 && (int)$smRow['id'] !== $smFilter) continue;
+            $h = CustomerDelivery::salesmanCollectionHoldings((int)$smRow['id']);
+            if ($h['total_collected'] > 0 || $h['total_remitted'] > 0) {
+                $smHoldings[] = ['salesman' => $smRow] + $h;
+            }
+        }
+
+        view('salesmen/all_collections', [
+            'rows' => $rows,
+            'salesmen' => $salesmen,
+            'customers' => $customers,
+            'bankAccounts' => $bankAccounts,
+            'deliveries' => $deliveries,
+            'smHoldings' => $smHoldings,
+            'filters' => ['salesman_id' => $smFilter, 'customer_id' => $custFilter, 'from' => $from, 'to' => $to, 'payment_method' => $method],
+            'print' => $print,
+            'idemKey' => bin2hex(random_bytes(12)),
+            'title' => __('Salesman-Wise Collection / Payments'),
+        ], $print);
+    }
+
+    /* ============ Customer / Shop Deliveries inside Salesman Profile ============ */
+
+    public static function customers(): void {
+        CustomerDelivery::ensureSchema();
+        $id = intv(inp('id'));
+        $sm = $id ? db_one('SELECT * FROM salesmen WHERE id = ?', [$id]) : null;
+        if (!$sm) { http_response_code(404); exit('Salesman not found'); }
+
+        $from = inp('from');
+        $to = inp('to');
+        $summary = CustomerDelivery::salesmanCustomerSummary($id, ['from' => $from, 'to' => $to]);
+        view('salesmen/customers', [
+            'sm' => $sm,
+            'tab' => 'customers',
+            'summary' => $summary,
+            'from' => $from,
+            'to' => $to,
+            'title' => __('Customers / Deliveries') . ' — ' . $sm['name'],
+        ]);
+    }
+
+    public static function deliveries(): void {
+        $id = intv(inp('id'));
+        redirect('salesmen/' . $id . '/customers');
+    }
+
+    public static function deliveryNew(): void {
+        CustomerDelivery::ensureSchema();
+        $id = intv(inp('id'));
+        $sm = $id ? db_one('SELECT * FROM salesmen WHERE id = ?', [$id]) : null;
+        if (!$sm) { http_response_code(404); exit('Salesman not found'); }
+
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+            require_post(); csrf_verify();
+            $customerId = intv(inp('customer_id'));
+            $date = preg_match('/^\d{4}-\d{2}-\d{2}$/', inp('date')) ? inp('date') : today();
+            $issueId = intv(inp('salesman_issue_id')) ?: null;
+            $notes = trim(inp('notes'));
+            $idem = trim(inp('idem_key'));
+
+            $prodIds = (array)($_POST['product_id'] ?? []);
+            $qtys = (array)($_POST['qty'] ?? []);
+            $rates = (array)($_POST['rate'] ?? []);
+            $items = [];
+            foreach ($prodIds as $idx => $pid) {
+                $p = (int)$pid;
+                $q = round((float)($qtys[$idx] ?? 0), 3);
+                $r = round((float)($rates[$idx] ?? 0), 2);
+                if ($p > 0 && $q > 0) {
+                    $items[] = ['product_id' => $p, 'qty' => $q, 'rate' => $r];
+                }
+            }
+
+            try {
+                // If linked to an existing salesman_issue that already had a customer_id or if user explicitly ticks no_deduct
+                $deduct = empty($_POST['already_deducted']);
+                CustomerDelivery::recordDelivery([
+                    'customer_id' => $customerId,
+                    'salesman_id' => $id,
+                    'salesman_issue_id' => $issueId,
+                    'date' => $date,
+                    'notes' => $notes,
+                    'idem_key' => $idem,
+                    'items' => $items,
+                ], (int)($_SESSION['user_id'] ?? 0), $deduct);
+                flash('success', __('Customer goods delivery recorded.'));
+                redirect('salesmen/' . $id . '/customers');
+            } catch (Throwable $e) {
+                flash('error', $e->getMessage());
+                redirect('salesmen/' . $id . '/deliveries/new');
+            }
+        }
+
+        $vanWh = (int)($sm['warehouse_id'] ?? 0);
+        $customers = db_all("SELECT id, code, name, area, city FROM customers WHERE is_active = 1 AND COALESCE(is_archived,0) = 0 ORDER BY (salesman_id = ?) DESC, name", [$id]);
+        $products = db_all(
+            "SELECT p.id, p.sku, p.name, p.sale_price, COALESCE(sb.qty, 0) AS van_qty
+               FROM products p
+               LEFT JOIN stock_balances sb ON sb.product_id = p.id AND sb.warehouse_id = ?
+              WHERE p.is_active = 1
+              ORDER BY COALESCE(sb.qty,0) DESC, p.name",
+            [$vanWh]
+        );
+        $issues = db_all("SELECT id, issue_no, date, total_payable FROM salesman_issues WHERE salesman_id = ? AND issue_type <> 'salesman_return' AND status = 'posted' ORDER BY date DESC, id DESC LIMIT 50", [$id]);
+
+        view('salesmen/delivery_new', [
+            'sm' => $sm,
+            'tab' => 'customers',
+            'customers' => $customers,
+            'products' => $products,
+            'issues' => $issues,
+            'idemKey' => bin2hex(random_bytes(12)),
+            'title' => __('Record Customer Delivery') . ' — ' . $sm['name'],
+        ]);
+    }
+
+    /* ============ Stage B: Salesman Remits Collected Money to Company ============ */
+
+    public static function remit(): void {
+        CustomerDelivery::ensureSchema();
+        $id = intv(inp('id'));
+        $sm = $id ? db_one('SELECT * FROM salesmen WHERE id = ?', [$id]) : null;
+        if (!$sm) { http_response_code(404); exit('Salesman not found'); }
+
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+            require_post(); csrf_verify();
+            $date = preg_match('/^\d{4}-\d{2}-\d{2}$/', inp('date')) ? inp('date') : today();
+            $cash = round(num(inp('cash_amount')), 2);
+            $bank = round(num(inp('bank_amount')), 2);
+            $cashAcct = intv(inp('cash_account_id')) ?: null;
+            $bankAcct = intv(inp('bank_account_id')) ?: null;
+            $bankRef = trim(inp('bank_reference'));
+            $notes = trim(inp('notes'));
+            $idem = trim(inp('idem_key'));
+            $colIds = (array)($_POST['collection_ids'] ?? []);
+
+            try {
+                CustomerDelivery::remitToCompany([
+                    'salesman_id' => $id,
+                    'date' => $date,
+                    'cash_amount' => $cash,
+                    'bank_amount' => $bank,
+                    'cash_account_id' => $cashAcct,
+                    'bank_account_id' => $bankAcct,
+                    'bank_reference' => $bankRef,
+                    'notes' => $notes,
+                    'idem_key' => $idem,
+                    'collection_ids' => $colIds,
+                ], (int)($_SESSION['user_id'] ?? 0));
+                flash('success', __('Remittance posted to company Cash/Bank and linked to customer collections.'));
+                redirect('salesmen/' . $id . '/remit');
+            } catch (Throwable $e) {
+                flash('error', $e->getMessage());
+                redirect('salesmen/' . $id . '/remit');
+            }
+        }
+
+        $holdings = CustomerDelivery::salesmanCollectionHoldings($id);
+        $unremitted = db_all(
+            "SELECT sc.*, COALESCE(c.name, sc.contact_name) AS customer_name, c.code AS customer_code
+               FROM salesman_collections sc
+               LEFT JOIN customers c ON c.id = sc.customer_id
+              WHERE sc.salesman_id = ? AND sc.amount > COALESCE(sc.remitted_amount, 0)
+              ORDER BY sc.date ASC, sc.id ASC",
+            [$id]
+        );
+        $remittances = db_all(
+            "SELECT sp.*, ca.name AS cash_account_name, ba.name AS bank_account_name, u.username AS received_by_name
+               FROM salesman_payments sp
+               LEFT JOIN cash_bank_accounts ca ON ca.id = sp.cash_account_id
+               LEFT JOIN cash_bank_accounts ba ON ba.id = sp.bank_account_id
+               LEFT JOIN users u ON u.id = sp.received_by
+              WHERE sp.salesman_id = ?
+                AND EXISTS (SELECT 1 FROM salesman_collection_remittances r WHERE r.payment_id = sp.id)
+              ORDER BY sp.date DESC, sp.id DESC LIMIT 50",
+            [$id]
+        );
+        $cashAccounts = db_all("SELECT id, name FROM cash_bank_accounts WHERE is_active = 1 AND type = 'cash' ORDER BY name");
+        $bankAccounts = db_all("SELECT id, name FROM cash_bank_accounts WHERE is_active = 1 AND type = 'bank' ORDER BY name");
+
+        view('salesmen/remit', [
+            'sm' => $sm,
+            'tab' => 'remit',
+            'holdings' => $holdings,
+            'unremitted' => $unremitted,
+            'remittances' => $remittances,
+            'cashAccounts' => $cashAccounts,
+            'bankAccounts' => $bankAccounts,
+            'idemKey' => bin2hex(random_bytes(12)),
+            'title' => __('Remit to Company') . ' — ' . $sm['name'],
+        ]);
+    }
+
+    /* ============ TOP-LEVEL HUB PAGES for Sales & Distribution ============ */
+
+    /** Goods Issue Invoices — top-level listing of all posted goods issue invoices with invoice-wise breakdown. */
+    public static function goodsIssues(): void {
+        if (!Auth::can('salesmen.view')) { http_response_code(403); exit('Forbidden'); }
+        Posting::ensureExpenseInvoiceSchema();
+        $salesmanId = intv(inp('salesman_id'));
+        $from = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)inp('from', '')) ? (string)inp('from') : '';
+        $to   = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)inp('to', '')) ? (string)inp('to') : '';
+
+        $salesmen = db_all("SELECT id, code, name FROM salesmen WHERE is_active = 1 AND COALESCE(is_archived,0) = 0 ORDER BY name");
+
+        $invWhere = "i.issue_type <> 'salesman_return' AND i.status = 'posted'";
+        $invParams = [];
+        if ($salesmanId > 0) { $invWhere .= " AND i.salesman_id = ?"; $invParams[] = $salesmanId; }
+        if ($from !== '')    { $invWhere .= " AND i.date >= ?";        $invParams[] = $from; }
+        if ($to !== '')      { $invWhere .= " AND i.date <= ?";        $invParams[] = $to; }
+        $invoices = db_all("SELECT i.id, i.issue_no, i.date, i.total_payable, i.status,
+                s.id AS salesman_id, s.code AS salesman_code, s.name AS salesman_name,
+                COALESCE((SELECT SUM(se.amount) FROM salesman_expenses se WHERE se.salesman_issue_id = i.id AND se.status = 'posted'), 0) AS expense_amount,
+                COALESCE((SELECT SUM(spa.amount) FROM salesman_payment_allocations spa JOIN salesman_payments sp ON sp.id = spa.payment_id WHERE spa.issue_id = i.id AND sp.status = 'posted'), 0) AS paid_amount,
+                COALESCE((SELECT SUM(sii.line_payable) FROM salesman_issue_items sii JOIN salesman_issues ri ON ri.id = sii.issue_id WHERE ri.related_issue_id = i.id AND ri.issue_type = 'salesman_return' AND ri.status <> 'reversed' AND COALESCE(sii.return_condition,'good') <> 'damaged'), 0) AS return_amount
+            FROM salesman_issues i
+            JOIN salesmen s ON s.id = i.salesman_id
+            WHERE $invWhere
+            ORDER BY i.date DESC, i.id DESC
+            LIMIT 300", $invParams);
+
+        view('salesmen/goods_issues', [
+            'salesmen' => $salesmen, 'invoices' => $invoices,
+            'filters' => ['salesman_id' => $salesmanId, 'from' => $from, 'to' => $to],
+            'title' => __('Goods Issue Invoices'),
+        ]);
+    }
+
+    /** Salesman Expenses Management — invoice-wise expenses, daily totals and expense history. */
+    public static function expensesHub(): void {
+        if (!Auth::can('salesmen.view')) { http_response_code(403); exit('Forbidden'); }
+        CustomerDelivery::ensureSchema();
+        Posting::ensureExpenseInvoiceSchema();
+        $salesmanId = intv(inp('salesman_id'));
+        $preselectIssueId = intv(inp('issue_id'));
+        $invoiceNo = trim((string)inp('invoice_no', ''));
+        $from = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)inp('from', '')) ? (string)inp('from') : '';
+        $to   = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)inp('to', '')) ? (string)inp('to') : '';
+        $isAdmin = is_owner_or_admin();
+
+        $salesmen = db_all("SELECT id, code, name FROM salesmen WHERE is_active = 1 AND COALESCE(is_archived,0) = 0 ORDER BY name");
+        $selectedSm = $salesmanId > 0 ? db_one('SELECT * FROM salesmen WHERE id = ?', [$salesmanId]) : null;
+
+        $invoiceData = self::expenseInvoiceRows($salesmanId, $invoiceNo, $from, $to);
+        $invoices = $invoiceData['invoices'];
+        $eligibleInvoices = array_values(array_filter($invoices, fn($inv) => (float)$inv['remaining'] > 0.009));
+        $dailyIssued = round(array_sum(array_column($invoices, 'amount')), 2);
+        $dailyExpenses = round((float)$invoiceData['daily_expenses'], 2);
+        $dailyRemaining = round($dailyIssued - array_sum(array_column($invoices, 'paid')) - array_sum(array_column($invoices, 'returned')) - array_sum(array_column($invoices, 'expenses')), 2);
+
+        $backParams = array_filter([
+            'salesman_id' => $salesmanId,
+            'invoice_no' => $invoiceNo,
+            'from' => $from,
+            'to' => $to,
+        ], fn($v) => $v !== '' && $v !== 0);
+        $backUrl = 'salesmen/expenses' . ($backParams ? '?' . http_build_query($backParams) : '');
+
+        // Handle POST: add expense against the selected invoice and salesman only.
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+            if (!Auth::can('salesmen.settle')) { http_response_code(403); exit('Forbidden'); }
+            require_post(); csrf_verify();
+            if (!$selectedSm) {
+                flash('error', __('Please select a salesman before adding an expense.'));
+                redirect($backUrl);
+            }
+            $issueId = intv(inp('salesman_issue_id'));
+            $accountId = intv(inp('account_id')) ?: null;
+            $amount = round(num(inp('amount')), 2);
+            $validTypes = ['food','vehicle','challan','maintenance','transport','other'];
+            $type = in_array(inp('expense_type'), $validTypes, true) ? inp('expense_type') : 'other';
+            $desc = trim((string)inp('description'));
+            $notes = trim((string)inp('notes'));
+            $paymentType = in_array(inp('payment_type'), ['cash','bank'], true) ? inp('payment_type') : 'cash';
+            $paidFrom = in_array(inp('paid_from'), ['company', 'collection'], true) ? inp('paid_from') : 'company';
+            $expenseDate = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)inp('date')) ? (string)inp('date') : today();
+            if ($paidFrom === 'collection') $accountId = null;
+            if ($paidFrom === 'company' && !$accountId) { flash('error', __('Choose the company account that paid.')); redirect($backUrl); }
+            if ($amount <= 0 || $desc === '') { flash('error', __('Description and amount are required.')); redirect($backUrl); }
+            $selectedInv = null;
+            foreach ($eligibleInvoices as $inv) {
+                if ((int)$inv['id'] === $issueId) { $selectedInv = $inv; break; }
+            }
+            if (!$selectedInv) {
+                flash('error', __('Please select an eligible Goods Issue Invoice with an outstanding payable balance.'));
+                redirect($backUrl);
+            }
+            if ($amount > (float)$selectedInv['remaining'] + 0.009) {
+                flash('error', sprintf(__('Expense amount (Rs %s) exceeds the selected invoice\'s remaining payable (Rs %s).'), number_format($amount, 2), number_format((float)$selectedInv['remaining'], 2)));
+                redirect($backUrl);
+            }
+            try {
+                $attachment = null;
+                if (!empty($_FILES['receipt']['tmp_name']) && is_uploaded_file($_FILES['receipt']['tmp_name'])) {
+                    $finfo = new finfo(FILEINFO_MIME_TYPE);
+                    $mime = $finfo->file($_FILES['receipt']['tmp_name']);
+                    $allowed = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp', 'image/gif' => 'gif', 'application/pdf' => 'pdf'];
+                    if (isset($allowed[$mime]) && $_FILES['receipt']['size'] <= 5 * 1024 * 1024) {
+                        $dir = dirname(__DIR__, 2) . '/storage/uploads/salesmen/' . $salesmanId;
+                        if (!is_dir($dir)) mkdir($dir, 0750, true);
+                        $attachment = 'uploads/salesmen/' . $salesmanId . '/receipt-' . time() . '-' . random_int(1000, 9999) . '.' . $allowed[$mime];
+                        move_uploaded_file($_FILES['receipt']['tmp_name'], dirname(__DIR__, 2) . '/storage/' . $attachment);
+                    }
+                }
+                Database::transaction(function () use ($salesmanId, $issueId, $amount, $type, $desc, $paymentType, $accountId, $notes, $attachment, $isAdmin, $paidFrom, $expenseDate, $selectedInv) {
+                    $newId = db_insert('salesman_expenses', [
+                        'salesman_id' => $salesmanId, 'salesman_issue_id' => $issueId,
+                        'sales_invoice_id' => (int)($selectedInv['invoice_id'] ?? 0) ?: null,
+                        'date' => $expenseDate, 'expense_type' => $type,
+                        'amount' => $amount, 'description' => $desc, 'payment_type' => $paymentType,
+                        'account_id' => $accountId, 'paid_from' => $paidFrom, 'attachment' => $attachment, 'notes' => $notes ?: null,
+                        'status' => $isAdmin ? 'approved' : 'pending', 'requested_by' => (int)($_SESSION['user_id'] ?? 0),
+                        'approved_by' => $isAdmin ? (int)($_SESSION['user_id'] ?? 0) : null,
+                        'created_at' => now_local(),
+                    ]);
+                    if ($isAdmin) {
+                        Posting::postSalesmanExpense((int)$newId);
+                        try { Notifications::notifySalesmanExpense((int)$newId); } catch (Throwable $e) { error_log('notify salesman expense: ' . $e->getMessage()); }
+                    } else {
+                        Approvals::create('expense', 'salesman_expenses', (int)$newId, $amount, strtoupper($type) . ' expense — ' . ($desc ?: ''), (int)($_SESSION['user_id'] ?? 0));
+                    }
+                });
+                flash('success', $isAdmin ? __('Expense recorded and deducted from selected invoice.') : __('Expense submitted for approval.'));
+            } catch (Throwable $e) { flash('error', __('Failed: ') . $e->getMessage()); }
+            redirect($backUrl);
+        }
+
+        // Expense history (all salesmen or filtered by salesman, invoice number and date)
+        $expWhere = "1=1";
+        $expParams = [];
+        if ($salesmanId > 0) { $expWhere .= " AND e.salesman_id = ?"; $expParams[] = $salesmanId; }
+        if ($from !== '')    { $expWhere .= " AND e.date >= ?";        $expParams[] = $from; }
+        if ($to !== '')      { $expWhere .= " AND e.date <= ?";        $expParams[] = $to; }
+        if ($invoiceNo !== '') {
+            $expWhere .= " AND (i.issue_no LIKE ? OR inv.invoice_no LIKE ?)";
+            $like = '%' . $invoiceNo . '%';
+            $expParams[] = $like; $expParams[] = $like;
+        }
+        $expenses = db_all("SELECT e.*, i.issue_no, inv.invoice_no AS sales_invoice_no,
+                s.code AS salesman_code, s.name AS salesman_name
+            FROM salesman_expenses e
+            LEFT JOIN salesman_issues i ON i.id = e.salesman_issue_id
+            LEFT JOIN sales_invoices inv ON inv.id = i.sales_invoice_id
+            LEFT JOIN salesmen s ON s.id = e.salesman_id
+            WHERE $expWhere
+            ORDER BY e.date DESC, e.id DESC LIMIT 200", $expParams);
+
+        view('salesmen/expenses_hub', [
+            'salesmen' => $salesmen, 'selectedSm' => $selectedSm,
+            'invoices' => $invoices, 'eligibleInvoices' => $eligibleInvoices, 'expenses' => $expenses,
+            'dailySummary' => [
+                'issued' => $dailyIssued, 'expenses' => $dailyExpenses, 'remaining' => $dailyRemaining,
+                'invoice_count' => count($invoices),
+            ],
+            'preselectIssueId' => $preselectIssueId,
+            'accounts' => db_all("SELECT id, name, type FROM cash_bank_accounts WHERE is_active = 1 ORDER BY type, name"),
+            'filters' => ['salesman_id' => $salesmanId, 'invoice_no' => $invoiceNo, 'from' => $from, 'to' => $to],
+            'title' => __('Salesman Expenses Management'),
+        ]);
+    }
+
+    /** Recovery Hub — top-level overview of salesman recovery with invoice-wise breakdown. */
+    public static function recoveryHub(): void {
+        if (!Auth::can('salesmen.view')) { http_response_code(403); exit('Forbidden'); }
+        Posting::ensureExpenseInvoiceSchema();
+        $salesmanId = intv(inp('salesman_id'));
+        $salesmen = db_all("SELECT id, code, name FROM salesmen WHERE is_active = 1 AND COALESCE(is_archived,0) = 0 ORDER BY name");
+
+        $selectedSm = null;
+        $recoveryData = [];
+        if ($salesmanId > 0) {
+            $selectedSm = db_one('SELECT * FROM salesmen WHERE id = ?', [$salesmanId]);
+            if ($selectedSm) {
+                $recoveryData = self::recoveryData($salesmanId);
+            }
+        }
+
+        // All salesmen overview (when no specific salesman selected)
+        $allSalesmen = db_all("SELECT s.id, s.code, s.name, s.area,
+                COALESCE((SELECT SUM(i.total_payable) FROM salesman_issues i WHERE i.salesman_id = s.id AND i.issue_type <> 'salesman_return' AND i.status = 'posted'), 0) AS total_invoiced,
+                COALESCE((SELECT SUM(p.total_amount) FROM salesman_payments p WHERE p.salesman_id = s.id AND p.status = 'posted'), 0)
+                + COALESCE((SELECT SUM(sii.line_payable) FROM salesman_issue_items sii JOIN salesman_issues ri ON ri.id = sii.issue_id WHERE ri.salesman_id = s.id AND ri.issue_type = 'salesman_return' AND ri.status <> 'reversed' AND COALESCE(sii.return_condition,'good') <> 'damaged'), 0)
+                + COALESCE((SELECT SUM(se.amount) FROM salesman_expenses se WHERE se.salesman_id = s.id AND se.salesman_issue_id IS NOT NULL AND se.status = 'posted'), 0)
+                AS total_recovered
+            FROM salesmen s
+            WHERE s.is_active = 1 AND COALESCE(s.is_archived,0) = 0
+            ORDER BY s.name");
+
+        view('salesmen/recovery_hub', [
+            'salesmen' => $salesmen, 'selectedSm' => $selectedSm,
+            'recoveryData' => $recoveryData, 'allSalesmen' => $allSalesmen,
+            'filters' => ['salesman_id' => $salesmanId],
+            'title' => __('Recovery'),
+        ]);
+    }
+
+    /** Salesman Reports hub — links to all salesman-related reports. */
+    public static function reports(): void {
+        if (!Auth::can('salesmen.view')) { http_response_code(403); exit('Forbidden'); }
+        Posting::ensureExpenseInvoiceSchema();
+
+        $salesmenSummary = db_all("SELECT s.id, s.code, s.name, s.area,
+                COALESCE((SELECT SUM(i.total_payable) FROM salesman_issues i WHERE i.salesman_id = s.id AND i.issue_type <> 'salesman_return' AND i.status = 'posted'), 0) AS total_invoiced,
+                COALESCE((SELECT SUM(p.total_amount) FROM salesman_payments p WHERE p.salesman_id = s.id AND p.status = 'posted'), 0)
+                + COALESCE((SELECT SUM(sii.line_payable) FROM salesman_issue_items sii JOIN salesman_issues ri ON ri.id = sii.issue_id WHERE ri.salesman_id = s.id AND ri.issue_type = 'salesman_return' AND ri.status <> 'reversed' AND COALESCE(sii.return_condition,'good') <> 'damaged'), 0)
+                + COALESCE((SELECT SUM(se.amount) FROM salesman_expenses se WHERE se.salesman_id = s.id AND se.salesman_issue_id IS NOT NULL AND se.status = 'posted'), 0)
+                AS total_recovered
+            FROM salesmen s
+            WHERE s.is_active = 1 AND COALESCE(s.is_archived,0) = 0
+            ORDER BY s.name");
+
+        view('salesmen/reports_hub', [
+            'salesmenSummary' => $salesmenSummary,
+            'title' => __('Salesman Reports'),
         ]);
     }
 }

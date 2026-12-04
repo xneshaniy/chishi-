@@ -118,6 +118,10 @@ final class RecordsController {
 
         $typeLabel = $type === 'salesmen' ? __('Salesman') : __('Employee');
         flash('success', $typeLabel . ' ' . $row['name'] . __(' marked as left and moved to Records archive.'));
+        $back = (string)inp('return');
+        if (in_array($back, ['employees', 'salesmen'], true)) {
+            redirect($back);
+        }
         redirect('records?tab=' . $type);
     }
 

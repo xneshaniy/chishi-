@@ -22,12 +22,18 @@ final class Notifications {
         $link = trim($link);
         $path = parse_url($link, PHP_URL_PATH) ?? '';
         $query = parse_url($link, PHP_URL_QUERY) ?? '';
-        // Relative front-controller link: index.php?r=...
+        // Relative front-controller link: index.php?r=... (legacy)
         if (preg_match('#^index\.php\?r=[a-zA-Z0-9_\.\-/]+(\&[a-zA-Z0-9_\.\-\=\%/]*)*$#', $link)) return $link;
+        // Clean slug link: /salesmen/12/ledger?tab=advances
+        if (preg_match('#^/?[a-zA-Z0-9_\.\-]+(?:/[a-zA-Z0-9_\.\-]+)*(?:\?[^\s\#]*)?$#', $link)) return $link;
         if ($path && preg_match('#/index\.php$#', $path) && $query && str_starts_with($query, 'r=')) {
             $host = parse_url($link, PHP_URL_HOST);
             if (!$host || strtolower($host) === strtolower($_SERVER['HTTP_HOST'] ?? 'localhost')) return $link; // same host
         }
+        // Absolute same-host clean slug link (e.g. https://host/salesmen/12/ledger)
+        $host = parse_url($link, PHP_URL_HOST);
+        if ($path && (!$host || strtolower($host) === strtolower($_SERVER['HTTP_HOST'] ?? 'localhost'))
+            && preg_match('#^/?[a-zA-Z0-9_\.\-]+(?:/[a-zA-Z0-9_\.\-]+)*$#', $path)) return $link;
         return null;
     }
 
@@ -123,7 +129,7 @@ final class Notifications {
         $who = $requester ? ($requester['full_name'] ?: $requester['username']) : 'Unknown user';
         $src = Approvals::source((string)($a['reference_type'] ?? ''), (int)($a['reference_id'] ?? 0));
         $when = $a['requested_at'] ?? ($a['created_at'] ?? now_local());
-        $map = ['payment' => 'payment', 'transfer' => 'transfer', 'expense' => 'expense', 'payroll' => 'salary', 'payroll_payment' => 'salary payment', 'advance' => 'salary advance', 'loan' => 'employee loan', 'bonus' => 'bonus', 'employee_bonus' => 'employee bonus', 'discount' => 'discount', 'refund' => 'refund', 'claim' => 'claim', 'purchase_request' => 'purchase request', 'purchase_invoice' => 'purchase / GRN', 'maintenance' => 'maintenance', 'rm_consumption' => 'consumption', 'other' => 'request', 'registration' => 'registration'];
+        $map = ['payment' => 'payment', 'transfer' => 'transfer', 'expense' => 'expense', 'payroll' => 'salary', 'payroll_payment' => 'salary payment', 'advance' => 'salary advance', 'loan' => 'employee loan', 'bonus' => 'bonus', 'employee_bonus' => 'employee bonus', 'discount' => 'discount', 'refund' => 'refund', 'claim' => 'claim', 'purchase_request' => 'purchase request', 'purchase_invoice' => 'purchase / GRN', 'maintenance' => 'maintenance', 'rm_consumption' => 'consumption', 'other' => 'request', 'registration' => 'registration', 'record_edit' => 'record edit', 'receipt' => 'money in / receipt', 'salesman_collection' => 'salesman money collection', 'salesman_issue' => 'salesman goods issue', 'attendance' => 'daily attendance', 'production' => 'daily production', 'raw_restock' => 'raw material restock', 'dasti_loan' => 'loan / dasti'];
         $what = $map[$a['request_type']] ?? $a['request_type'];
         $amount = (float)$a['amount'];
         $title = __('Approval needed: ') . strtoupper($what) . ($amount > 0 ? ' Rs ' . number_format($amount, 2) : '') . ' — ' . $who;
@@ -138,7 +144,7 @@ final class Notifications {
         self::notifyRoles(['owner', 'admin'], 'payment_request', $title, $body,
             'index.php?r=admin/approvals/' . (int)$a['id'],
             $entityType, $entityId, $dedupe);
-        if (in_array($a['request_type'], ['payment', 'transfer', 'expense', 'purchase_request', 'purchase_invoice', 'rm_consumption', 'maintenance', 'claim'], true)) {
+        if (in_array($a['request_type'], ['payment', 'transfer', 'expense', 'purchase_request', 'purchase_invoice', 'rm_consumption', 'maintenance', 'claim', 'record_edit', 'receipt', 'salesman_collection', 'salesman_issue', 'attendance', 'production', 'raw_restock', 'dasti_loan'], true)) {
             // Requester (Manager) also sees it in their own inbox with a deep link to their own page.
             self::send([(int)$a['requested_by']], 'payment_request', $title, $body,
                 'index.php?r=approvals/mine/' . (int)$a['id'],
@@ -154,7 +160,7 @@ final class Notifications {
         $who = $decider ? ($decider['full_name'] ?: $decider['username']) : 'Admin';
         $when = $a['decided_at'] ?? now_local();
         $amount = (float)$a['amount'];
-        $map = ['payment' => 'payment', 'transfer' => 'transfer', 'expense' => 'expense', 'payroll' => 'salary', 'payroll_payment' => 'salary payment', 'advance' => 'salary advance', 'loan' => 'employee loan', 'bonus' => 'bonus', 'employee_bonus' => 'employee bonus', 'discount' => 'discount', 'refund' => 'refund', 'claim' => 'claim', 'purchase_request' => 'purchase request', 'purchase_invoice' => 'purchase / GRN', 'maintenance' => 'maintenance', 'rm_consumption' => 'consumption', 'other' => 'request', 'registration' => 'registration'];
+        $map = ['payment' => 'payment', 'transfer' => 'transfer', 'expense' => 'expense', 'payroll' => 'salary', 'payroll_payment' => 'salary payment', 'advance' => 'salary advance', 'loan' => 'employee loan', 'bonus' => 'bonus', 'employee_bonus' => 'employee bonus', 'discount' => 'discount', 'refund' => 'refund', 'claim' => 'claim', 'purchase_request' => 'purchase request', 'purchase_invoice' => 'purchase / GRN', 'maintenance' => 'maintenance', 'rm_consumption' => 'consumption', 'other' => 'request', 'registration' => 'registration', 'record_edit' => 'record edit', 'receipt' => 'money in / receipt', 'salesman_collection' => 'salesman money collection', 'salesman_issue' => 'salesman goods issue', 'attendance' => 'daily attendance', 'production' => 'daily production', 'raw_restock' => 'raw material restock', 'dasti_loan' => 'loan / dasti'];
         $what = $map[$a['request_type']] ?? $a['request_type'];
         $title = $approved
             ? __('Your ') . $what . ($amount > 0 ? __(' request of Rs ') . number_format($amount, 2) : '') . __(' has been APPROVED by Admin.')

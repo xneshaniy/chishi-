@@ -1,5 +1,12 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0e3a24">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="CTC Management">
+<link rel="manifest" href="<?= asset('manifest.webmanifest') ?>">
+<link rel="apple-touch-icon" href="<?= asset('assets/img/apple-touch-icon.png') ?>">
 <title><?= __('Management Console — Chishti Tobacco Company') ?></title><link rel="icon" href="<?= asset('assets/img/ctc-logo.svg') ?>" type="image/svg+xml"><link rel="stylesheet" href="<?= asset('assets/css/app.css') ?>"></head>
 <body>
 <div class="login-wrap" style="background:radial-gradient(1200px 600px at 70% -10%,#0e3a24 0%,#12281c 50%,#0d1512 100%)">
@@ -20,4 +27,5 @@
     <p class="help mt"><?= __('Managers & Accountants only · All access is logged ·') ?><a href="<?= e(url('auth/login')) ?>"><?= __('Staff sign-in →') ?></a></p>
   </div>
 </div>
+<script src="<?= asset('assets/js/offline-sync.js') ?>?v=<?= @filemtime(dirname(__DIR__, 3) . '/assets/js/offline-sync.js') ?: time() ?>"></script>
 </body></html>

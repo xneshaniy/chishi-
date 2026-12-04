@@ -16,6 +16,76 @@ function is_owner_or_admin(): bool {
 
 function e(?string $s): string { return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8'); }
 
+/* ---------- Custom user permissions (supports both live schema variants) ---------- */
+/**
+ * Detect how `user_permissions` stores a permission: by numeric id
+ * (`permission_id`) or by stable code (`permission`). Some live installs
+ * still use the older code column, so the app adapts instead of assuming one.
+ */
+function user_permissions_storage(): string {
+    static $mode = null;
+    if ($mode !== null) return $mode;
+    $cols = [];
+    try {
+        if (db()->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite') {
+            $cols = array_column(db_all('PRAGMA table_info(user_permissions)'), 'name');
+        } else {
+            $cols = array_map(static fn(array $r): string => (string)array_values($r)[0], db_all('SHOW COLUMNS FROM user_permissions'));
+        }
+    } catch (Throwable $e) {
+        $cols = [];
+    }
+    if (in_array('permission_id', $cols, true)) return $mode = 'id';
+    if (in_array('permission', $cols, true)) return $mode = 'code';
+    return $mode = 'none';
+}
+
+function user_has_custom_permissions(int $userId): bool {
+    return (int)db_val('SELECT COUNT(*) FROM user_permissions WHERE user_id = ?', [$userId]) > 0;
+}
+
+/** Permission ids assigned directly to a user (for the edit form). */
+function user_custom_permission_ids(int $userId): array {
+    $mode = user_permissions_storage();
+    if ($mode === 'id') {
+        return array_map('intval', array_column(db_all('SELECT permission_id FROM user_permissions WHERE user_id = ?', [$userId]), 'permission_id'));
+    }
+    if ($mode === 'code') {
+        return array_map('intval', array_column(db_all('SELECT DISTINCT p.id FROM user_permissions up JOIN permissions p ON p.code = up.permission WHERE up.user_id = ?', [$userId]), 'id'));
+    }
+    return [];
+}
+
+/** Permission codes assigned directly to a user (for authorization checks). */
+function user_custom_permission_codes(int $userId): array {
+    $mode = user_permissions_storage();
+    if ($mode === 'id') {
+        return array_column(db_all('SELECT DISTINCT p.code FROM permissions p JOIN user_permissions up ON up.permission_id = p.id WHERE up.user_id = ?', [$userId]), 'code');
+    }
+    if ($mode === 'code') {
+        return array_column(db_all('SELECT DISTINCT p.code FROM permissions p JOIN user_permissions up ON up.permission = p.code WHERE up.user_id = ?', [$userId]), 'code');
+    }
+    return [];
+}
+
+/** Replace a user's direct permissions, using whichever column the live schema has. */
+function user_set_custom_permissions(int $userId, array $permissionIds): void {
+    $mode = user_permissions_storage();
+    if ($mode === 'none') return;
+    db_exec('DELETE FROM user_permissions WHERE user_id = ?', [$userId]);
+    $ids = array_values(array_unique(array_filter(array_map('intval', $permissionIds), static fn(int $id): bool => $id > 0)));
+    if (!$ids) return;
+    $placeholders = implode(',', array_fill(0, count($ids), '?'));
+    $rows = db_all('SELECT id, code FROM permissions WHERE id IN (' . $placeholders . ') ORDER BY id', $ids);
+    foreach ($rows as $row) {
+        if ($mode === 'id') {
+            db_exec('INSERT INTO user_permissions (user_id, permission_id) VALUES (?,?)', [$userId, (int)$row['id']]);
+        } elseif ((string)$row['code'] !== '') {
+            db_exec('INSERT INTO user_permissions (user_id, permission) VALUES (?,?)', [$userId, (string)$row['code']]);
+        }
+    }
+}
+
 function app_config(array $path = []) {
     global $CONFIG;
     $v = $CONFIG;
@@ -63,6 +133,13 @@ function approval_label(string $requestType): string {
         'maintenance'     => __('Maintenance'),
         'rm_consumption'  => __('Consumption'),
         'other_income'    => __('Other Income'),
+        'record_edit'     => __('Record Edit'),
+        'receipt'         => __('Customer Receipt'),
+        'salesman_collection' => __('Salesman Money Collection'),
+        'attendance'      => __('Daily Attendance'),
+        'production'      => __('Daily Production Entry'),
+        'raw_restock'     => __('Raw Material Restock'),
+        'dasti_loan'      => __('Loan / Dasti'),
     ];
     return $map[$requestType] ?? ucwords(str_replace('_', ' ', $requestType));
 }
@@ -90,6 +167,8 @@ function approval_reference_label(string $referenceType): string {
         'purchase_invoices'  => __('Purchase / GRN'),
         'maintenance_records'=> __('Maintenance'),
         'factory_issues'     => __('Factory Consumption'),
+        'edit_change_request' => __('Record Edit Request'),
+        'create_change_request' => __('Pending New Record'),
     ];
     return $map[$referenceType] ?? ucwords(str_replace('_', ' ', $referenceType));
 }
@@ -131,11 +210,66 @@ function base_url(): string {
 function asset(string $path): string { return e(base_url() . ltrim($path, '/')); }
 
 /* ---------- URLs & redirects ---------- */
+/** Build a clean, slug-style internal URL (index.php?r=... is rewritten by .htaccess / dev-router). */
 function url(string $route, array $params = []): string {
-    $q = array_merge(['r' => $route], $params);
-    return base_url() . 'index.php?' . http_build_query($q);
+    $route = trim($route);
+    $fragment = '';
+    $hashAt = strpos($route, '#');
+    if ($hashAt !== false) {
+        $fragment = substr($route, $hashAt + 1);
+        $route = substr($route, 0, $hashAt);
+    }
+    $embedded = [];
+    if (strpos($route, '?') !== false) {
+        [$route, $rawQuery] = explode('?', $route, 2);
+        parse_str($rawQuery, $embedded);
+    }
+    // Accept legacy front-controller links that may be passed back as a route.
+    if (preg_match('#(?:^|/)index\.php$#', $route) && isset($embedded['r'])) {
+        $route = (string)$embedded['r'];
+        unset($embedded['r']);
+    }
+    $q = array_merge(['r' => $route], $embedded, $params);
+    $slug = ltrim((string)($q['r'] ?? ''), '/');
+    unset($q['r']);
+    $segments = array_values(array_filter(explode('/', $slug), static fn($s) => $s !== ''));
+    $path = implode('/', array_map('rawurlencode', $segments));
+    $query = http_build_query($q, '', '&', PHP_QUERY_RFC3986);
+    return base_url() . $path . ($query !== '' ? '?' . $query : '') . ($fragment !== '' ? '#' . rawurlencode($fragment) : '');
 }
 function redirect(string $route, array $params = []): void {
+    // EditPolicy captures successful controller redirects so it can audit, notify,
+    // or roll back a dry-run submission before the real response is emitted.
+    if (class_exists('EditPolicy') && EditPolicy::capturing()) {
+        throw new EditPolicyRedirect($route, $params);
+    }
+    if (($_SERVER['HTTP_X_OFFLINE_SYNC'] ?? '') === '1') {
+        $flashes = flash_get();
+        $hasError = false;
+        $msgs = [];
+        foreach ($flashes as $f) {
+            if (($f['type'] ?? '') === 'error') $hasError = true;
+            $msgs[] = $f['msg'] ?? '';
+        }
+        $uuid = $_SERVER['HTTP_X_OFFLINE_UUID'] ?? ($_POST['offline_uuid'] ?? '');
+        if ($uuid !== '') {
+            try {
+                $status = $hasError ? 'conflict' : 'processed';
+                $reason = $hasError ? implode('; ', $msgs) : null;
+                db_exec("UPDATE offline_sync_entries SET status = ?, conflict_reason = ?, result_ref = ?, synced_at = ? WHERE entry_uuid = ?", [
+                    $status, $reason, $route, now_local(), $uuid
+                ]);
+            } catch (Throwable $e) {}
+        }
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode([
+            'status' => $hasError ? 'conflict' : 'processed',
+            'redirect' => url($route, $params),
+            'flashes' => $flashes,
+            'message' => implode(' ', $msgs)
+        ]);
+        exit;
+    }
     header('Location: ' . url($route, $params));
     exit;
 }
@@ -272,6 +406,9 @@ function audit(string $action, string $entity, $entityId = null, string $details
     } catch (Throwable $e) {
         error_log('audit failed: ' . $e->getMessage());
     }
+}
+function audit_log(string $action, string $entity, $entityId = null, string $details = ''): void {
+    audit($action, $entity, $entityId, $details);
 }
 
 /* ---------- English number-to-words (for invoice amounts) ---------- */

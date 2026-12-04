@@ -7,3 +7,4 @@ storage/uploads/*
 install/.installed
 .installed
 *.zip
+storage/backups/*.bak

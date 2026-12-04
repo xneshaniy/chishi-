@@ -36,8 +36,9 @@ final class EmployeesController {
         $titles = db_all("SELECT DISTINCT designation FROM employees WHERE designation IS NOT NULL AND designation <> '' ORDER BY designation");
         $jobTitles = array_column($titles, 'designation');
         $totalCount = (int)db_val('SELECT COUNT(*) FROM employees WHERE is_active = 1');
+        $inactiveCount = (int)db_val('SELECT COUNT(*) FROM employees WHERE is_active = 0 AND COALESCE(is_archived, 0) = 0');
         $counts = db_all("SELECT designation, COUNT(*) AS n FROM employees WHERE is_active = 1 AND designation IS NOT NULL AND designation <> '' GROUP BY designation ORDER BY n DESC");
-        view('employees/index', ['employees' => $employees, 'q' => $q, 'active' => $totalCount, 'jobTitle' => $title, 'jobTitles' => $jobTitles, 'counts' => $counts, 'showInactive' => $showInactive, 'title' => 'Employees']);
+        view('employees/index', ['employees' => $employees, 'q' => $q, 'active' => $totalCount, 'inactiveCount' => $inactiveCount, 'jobTitle' => $title, 'jobTitles' => $jobTitles, 'counts' => $counts, 'showInactive' => $showInactive, 'title' => 'Employees']);
     }
 
     /* ============ Add / edit employee (with photo + CNIC + docs) ============ */
@@ -80,7 +81,6 @@ final class EmployeesController {
                 'salary_frequency' => $salaryFrequency,
                 'salary_type' => $salaryFrequency, // payroll engine keying (monthly|weekly supported natively)
                 'salary_rate' => ($canSetSalary || !$isEdit) ? round((float)num($salaryRateRaw), 2) : (float)$employee['salary_rate'],
-                'payment_method' => in_array(inp('payment_method'), ['cash', 'bank'], true) ? inp('payment_method') : (($isEdit && inp('payment_method') === '') ? $employee['payment_method'] : 'cash'),
             ];
             if (!$canSetSalary && $isEdit) {
                 // Manager editing an existing profile: salary figures stay locked to what the Owner/Admin set
@@ -92,8 +92,8 @@ final class EmployeesController {
 
             if ($isEdit) {
                 if (!Auth::can('employees.edit')) { http_response_code(403); exit('Forbidden'); }
-                db_exec('UPDATE employees SET name=?, cnic=?, phone=?, address=?, designation=?, department=?, join_date=?, salary_type=?, salary_frequency=?, salary_rate=?, payment_method=? WHERE id=?',
-                    [$data['name'], $data['cnic'] ?: null, $data['phone'] ?: null, $data['address'] ?: null, $data['designation'] ?: null, $data['department'] ?: null, $data['join_date'], $data['salary_type'], $data['salary_frequency'], $data['salary_rate'], $data['payment_method'], (int)$employee['id']]);
+                db_exec('UPDATE employees SET name=?, cnic=?, phone=?, address=?, designation=?, department=?, join_date=?, salary_type=?, salary_frequency=?, salary_rate=? WHERE id=?',
+                    [$data['name'], $data['cnic'] ?: null, $data['phone'] ?: null, $data['address'] ?: null, $data['designation'] ?: null, $data['department'] ?: null, $data['join_date'], $data['salary_type'], $data['salary_frequency'], $data['salary_rate'], (int)$employee['id']]);
                 $empId = (int)$employee['id'];
                 flash('success', __('Employee saved.'));
             } else {

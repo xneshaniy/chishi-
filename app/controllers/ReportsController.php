@@ -199,13 +199,33 @@ final class ReportsController {
     }
 
     public static function expenseSummary(): void {
-        $from = inp('from', date('Y-m-01')); $to = inp('to', today());
-        $rows = db_all("SELECT c.name AS label, COUNT(e.id) AS n, COALESCE(SUM(e.amount),0) AS total FROM expenses e JOIN expense_categories c ON c.id = e.category_id WHERE e.status = 'posted' AND e.date BETWEEN ? AND ? GROUP BY c.id ORDER BY total DESC", [$from, $to]);
+        $period = inp('period', 'all');
+        if (!in_array($period, ['all', 'daily', 'weekly', 'monthly', 'yearly'], true)) $period = 'all';
+        $today = new DateTimeImmutable(today());
+        if ($period === 'daily') { $from = today(); $to = today(); }
+        elseif ($period === 'weekly') { $from = $today->modify('monday this week')->format('Y-m-d'); $to = $today->modify('sunday this week')->format('Y-m-d'); }
+        elseif ($period === 'monthly') { $from = $today->format('Y-m-01'); $to = $today->format('Y-m-t'); }
+        elseif ($period === 'yearly') { $from = $today->format('Y-01-01'); $to = $today->format('Y-12-31'); }
+        else { $from = inp('from', date('Y-m-01')); $to = inp('to', today()); }
+        if ($period === 'all' && inp('from') !== '') $from = inp('from');
+        if ($period === 'all' && inp('to') !== '') $to = inp('to');
+
+        $rows = db_all("SELECT c.id, c.name AS label, COUNT(e.id) AS n, COALESCE(SUM(e.amount),0) AS total FROM expenses e JOIN expense_categories c ON c.id = e.category_id WHERE e.status = 'posted' AND e.date BETWEEN ? AND ? GROUP BY c.id, c.name ORDER BY total DESC", [$from, $to]);
         $sum = array_sum(array_column($rows, 'total'));
+        $isMysql = db()->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql';
+        $dayGroup = $isMysql ? "DATE_FORMAT(e.date, '%Y-%m-%d')" : "strftime('%Y-%m-%d', e.date)";
+        $weekGroup = $isMysql ? "DATE_FORMAT(e.date, '%Y-%u')" : "strftime('%Y-%W', e.date)";
+        $monthGroup = $isMysql ? "DATE_FORMAT(e.date, '%Y-%m')" : "strftime('%Y-%m', e.date)";
+        $yearGroup = $isMysql ? "DATE_FORMAT(e.date, '%Y')" : "strftime('%Y', e.date)";
+        $group = $period === 'daily' ? $dayGroup : ($period === 'weekly' ? $weekGroup : ($period === 'monthly' ? $monthGroup : $yearGroup));
+        $periodRows = [];
+        if ($period !== 'all') {
+            $periodRows = db_all("SELECT $group AS label, COUNT(e.id) AS n, COALESCE(SUM(e.amount),0) AS total FROM expenses e WHERE e.status = 'posted' AND e.date BETWEEN ? AND ? GROUP BY $group ORDER BY label", [$from, $to]);
+        }
         if (($_GET['export'] ?? '') === 'csv') {
             StockController::sendCsv('expense_summary.csv', ['Category','Vouchers','Amount'], array_map(fn($r) => [$r['label'], $r['n'], $r['total']], $rows));
         }
-        view('reports/expense_summary', ['from' => $from, 'to' => $to, 'rows' => $rows, 'sum' => $sum, 'title' => 'Expense Summary']);
+        view('reports/expense_summary', ['from' => $from, 'to' => $to, 'rows' => $rows, 'sum' => $sum, 'period' => $period, 'periodRows' => $periodRows, 'title' => 'Expense Summary']);
     }
 
     /** Company operating expenses — category/item/date/payment-mode breakdown with CSV. */

@@ -8,12 +8,10 @@ $file = __DIR__ . $uri;
 if ($uri !== '/' && file_exists($file) && is_file($file)) return false;
 
 // Static file extension shortcuts
-if (preg_match('/\.(css|js|svg|png|jpg|jpeg|gif|webp|ico|woff2?)$/i', $uri)) return false;
+if (preg_match('/\.(css|js|svg|png|jpg|jpeg|gif|webp|ico|woff2?|webmanifest|json)$/i', $uri)) return false;
 
-// Area rewrites (mirror .htaccess)
-if ($uri === '/admin' || $uri === '/admin/') { $_GET['r'] = 'admin'; }
-elseif (str_starts_with($uri, '/admin/')) { $_GET['r'] = 'admin/' . trim(substr($uri, 7), '/'); }
-if ($uri === '/management' || $uri === '/management/') { $_GET['r'] = 'management'; }
-elseif (str_starts_with($uri, '/management/')) { $_GET['r'] = 'management/' . trim(substr($uri, 12), '/'); }
+// Clean slug rewrites (mirror .htaccess): /dashboard?lang=ur -> index.php?r=dashboard&lang=ur
+$slug = ltrim($uri, '/');
+if ($slug !== '') { $_GET['r'] = $slug; }
 
 require __DIR__ . '/index.php';

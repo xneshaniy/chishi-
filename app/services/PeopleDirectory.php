@@ -21,14 +21,12 @@ final class PeopleDirectory {
         if ($month && preg_match('/^\d{4}-\d{2}$/', $month)) {
             $monthEnd = date('Y-m-t', strtotime($month . '-01'));
             $monthStart = $month . '-01';
-            $months = self::monthsSinceJoin($p['join_date'] ?? null, $month);
-            $earned = $months > 0 ? round($rate, 2) : 0.0; // approx: this month's salary accrues once
             if ($p['person_type'] === 'employee') {
                 $earned = (float)db_val("SELECT COALESCE(SUM(net_pay),0) FROM payroll WHERE employee_id = ? AND status <> 'reversed' AND period_start <= ? AND period_end >= ?", [(int)$p['id'], $monthEnd, $monthStart]);
                 $paid = (float)db_val("SELECT COALESCE(SUM(pp.amount),0) FROM payroll_payments pp JOIN payroll p ON p.id = pp.payroll_id WHERE p.employee_id = ? AND pp.status = 'paid' AND pp.date BETWEEN ? AND ?", [(int)$p['id'], $monthStart, $monthEnd]);
             } else {
-                $earned = $months > 0 ? $rate : 0.0;
-                $paid = (float)db_val("SELECT COALESCE(SUM(amount),0) FROM salesman_salary_payments WHERE salesman_id = ? AND status = 'paid' AND date BETWEEN ? AND ?", [(int)$p['id'], $monthStart, $monthEnd]);
+                $earned = (float)db_val("SELECT COALESCE(SUM(amount),0) FROM salesman_salary_payments WHERE salesman_id = ? AND status = 'paid' AND date BETWEEN ? AND ?", [(int)$p['id'], $monthStart, $monthEnd]);
+                $paid = $earned;
             }
             $remaining = round($earned - $paid, 2);
             $advances = 0.0;
@@ -39,17 +37,17 @@ final class PeopleDirectory {
             }
             return ['rate' => $rate, 'type' => $type, 'earned' => round($earned, 2), 'paid' => round($paid, 2), 'remaining' => $remaining, 'advances_out' => $advances, 'month' => $month];
         }
-        // All-time
-        $months = self::monthsSinceJoin($p['join_date'] ?? null);
-        $earned = $months > 0 ? round($months * $rate, 2) : 0.0;
+        // All-time: only real posted payslips — never estimate from joining date.
         if ($p['person_type'] === 'employee') {
             $paid = (float)db_val("SELECT COALESCE(SUM(amount_paid),0) FROM payroll WHERE employee_id = ? AND status <> 'reversed'", [(int)$p['id']]);
+            $earned = (float)db_val("SELECT COALESCE(SUM(net_pay),0) FROM payroll WHERE employee_id = ? AND status <> 'reversed'", [(int)$p['id']]);
             $advances = (float)db_val("SELECT COALESCE(SUM(CASE WHEN amount > deducted THEN amount - deducted ELSE 0 END),0) FROM employee_advances WHERE employee_id = ? AND status = 'disbursed'", [(int)$p['id']]);
         } else {
             $paid = (float)db_val("SELECT COALESCE(SUM(amount),0) FROM salesman_salary_payments WHERE salesman_id = ? AND status = 'paid'", [(int)$p['id']]);
+            $earned = $paid;
             $advances = (float)db_val("SELECT COALESCE(SUM(amount - deducted),0) FROM salesman_salary_advances WHERE salesman_id = ? AND status = 'paid' AND amount > deducted", [(int)$p['id']]);
         }
-        return ['rate' => $rate, 'type' => $type, 'earned' => $earned, 'paid' => round($paid, 2), 'remaining' => round(max(0, $earned - $paid), 2), 'advances_out' => $advances, 'month' => null];
+        return ['rate' => $rate, 'type' => $type, 'earned' => round($earned, 2), 'paid' => round($paid, 2), 'remaining' => round(max(0, $earned - $paid), 2), 'advances_out' => $advances, 'month' => null];
     }
 
     /** Unified active people list (employees + salesmen), sorted by name. */

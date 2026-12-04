@@ -56,7 +56,7 @@ $supId = db_insert('suppliers', ['code' => 'SUP-E2E', 'name' => 'E2E Supplier', 
 echo "\n=== 1. Manager GRN goes to pending approval; stock does NOT move ===\n";
 $total = 100 * 800;
 $invoiceId = db_insert('purchase_invoices', ['invoice_no' => 'TMP-E2E-1', 'supplier_id' => $supId, 'po_id' => null, 'supplier_invoice_no' => 'INV-E2E-1', 'date' => today(), 'payment_type' => 'credit', 'warehouse_id' => $whMain, 'subtotal' => $total, 'discount' => 0, 'tax' => 0, 'total' => $total, 'status' => 'pending_approval', 'created_by' => $manager, 'created_at' => $now]);
-db_insert('purchase_items', ['invoice_id' => $invoiceId, 'product_id' => $rm, 'qty' => 100, 'unit_cost' => 800, 'discount' => 0, 'tax_rate' => 0, 'tax_amount' => 0, 'line_total' => $total, 'is_bonus' => 0]);
+db_insert('purchase_items', ['invoice_id' => $invoiceId, 'product_id' => $rm, 'qty' => 100, 'unit_cost' => 800, 'discount' => 0, 'line_total' => $total, 'is_bonus' => 0]);
 $reqId = Approvals::create('purchase_invoice', 'purchase_invoices', (int)$invoiceId, $total, 'E2E manager purchase', $manager);
 ok($reqId > 0, 'approval request created for manager GRN');
 ok(approx0(Inventory::balance($rm, $whMain)), 'stock does NOT move before approval (still 0)');

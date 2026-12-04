@@ -8,6 +8,7 @@
   <div class="greet"><span style="font-size:24px;font-weight:800"><?= __('Payment Approval') ?></span><br>
   <small><?= __('Every outgoing payment from the ERP — approve or reject from one place. Approved documents post exactly once; rejected ones never touch balances.') ?></small></div>
   <?php if (empty($canDecide)): ?><div class="alert alert-info" style="margin:10px 0 0"><?= __('Manager view — you can track every request, status, approval history and rejection reasons here. Only Owner/Admin can approve or reject payments; your own submitted requests appear alongside all others.') ?></div><?php endif; ?>
+  <?php if (!empty($canDecide)): ?><div class="alert alert-info" style="white-space:pre-wrap;line-height:1.45;margin:10px 0 0;font-size:12px"><?= e(__('Owner edit delete exemption notice')) ?></div><?php endif; ?>
 </div>
 
 <div class="stat-strip" style="grid-template-columns:repeat(auto-fill,minmax(190px,1fr));margin-bottom:12px">
@@ -23,7 +24,7 @@
 </div>
 
 <form method="get" class="toolbar"><input type="hidden" name="r" value="<?= e($baseRoute) ?>"><input type="hidden" name="status" value="<?= e($status) ?>">
-  <select name="type" onchange="this.form.submit()"><option value=""><?= __('All types') ?></option><?php foreach (['registration','payment','transfer','expense','payroll','payroll_payment','advance','loan','bonus','employee_bonus','discount','refund','other','salesman_issue','claim','purchase_request','purchase_invoice','maintenance','rm_consumption','other_income'] as $t): ?><option value="<?= $t ?>" <?= $type === $t ? 'selected' : '' ?>><?= e(approval_label($t)) ?></option><?php endforeach; ?></select>
+  <select name="type" onchange="this.form.submit()"><option value=""><?= __('All types') ?></option><?php foreach (['registration','payment','transfer','expense','payroll','payroll_payment','advance','loan','bonus','employee_bonus','discount','refund','other','salesman_issue','claim','purchase_request','purchase_invoice','maintenance','rm_consumption','other_income','record_edit'] as $t): ?><option value="<?= $t ?>" <?= $type === $t ? 'selected' : '' ?>><?= e(approval_label($t)) ?></option><?php endforeach; ?></select>
   <input name="q" placeholder="<?= e(__('Search requester / reason…')) ?>" value="<?= e($q) ?>">
   <button class="btn btn-primary" type="submit"><?= __('Filter') ?></button>
 </form>

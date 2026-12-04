@@ -212,7 +212,7 @@ final class StockController {
 
     /* ============ helpers ============ */
     public static function productOptions(?array $kinds = null): array {
-        $sql = "SELECT p.id, p.sku, p.name, p.sale_price, p.purchase_price, p.issue_rate, p.min_price, p.tax_rate, p.kind, u.short AS unit_short
+        $sql = "SELECT p.id, p.sku, p.name, p.sale_price, p.purchase_price, p.issue_rate, p.min_price, p.kind, u.short AS unit_short
             FROM products p LEFT JOIN units u ON u.id = p.unit_id WHERE p.is_active = 1";
         $params = [];
         if ($kinds) {
@@ -222,7 +222,7 @@ final class StockController {
         }
         $sql .= " ORDER BY p.name";
         $rows = db_all($sql, $params);
-        return array_map(fn($r) => ['id' => (int)$r['id'], 'sku' => $r['sku'], 'name' => $r['name'], 'sale_price' => (float)$r['sale_price'], 'purchase_price' => (float)$r['purchase_price'], 'issue_rate' => (float)$r['issue_rate'], 'min_price' => (float)$r['min_price'], 'tax_rate' => (float)$r['tax_rate'], 'kind' => $r['kind'], 'unit_short' => $r['unit_short']], $rows);
+        return array_map(fn($r) => ['id' => (int)$r['id'], 'sku' => $r['sku'], 'name' => $r['name'], 'sale_price' => (float)$r['sale_price'], 'purchase_price' => (float)$r['purchase_price'], 'issue_rate' => (float)$r['issue_rate'], 'min_price' => (float)$r['min_price'], 'kind' => $r['kind'], 'unit_short' => $r['unit_short']], $rows);
     }
 
     /** Company (non-salesman-van) warehouses for standard dropdowns — vans are never valid company locations. */

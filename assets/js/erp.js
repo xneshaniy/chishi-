@@ -3,6 +3,13 @@
    checkboxes (bonus goods) stay aligned with their quantities. */
 'use strict';
 
+/* A page restored from the browser back/forward cache can show data from before
+   a record was saved (for example an empty Employees list). Refresh it once when
+   the device is online so list pages always reflect the latest saved records. */
+window.addEventListener('pageshow', function (event) {
+  if (event.persisted && navigator.onLine) window.location.reload();
+});
+
 function erpLineGrid(cfg) {
   var tbody = document.querySelector(cfg.tbody);
   if (!tbody) return;
@@ -118,6 +125,7 @@ function erpLineGrid(cfg) {
 
 /* ============ In-website confirm modal + toast (replaces native confirm/alert) ============ */
 (function () {
+  function initModalAndToast() {
   var modal = document.getElementById('erpConfirmModal');
   var ui = window.ERP_UI || {};
   var wrap = document.getElementById('erpToastWrap');
@@ -143,6 +151,7 @@ function erpLineGrid(cfg) {
   var msgEl = document.getElementById('erpConfirmMsg');
   var subEl = document.getElementById('erpConfirmSub');
   var docEl = document.getElementById('erpConfirmDoc');
+  var noteInputEl = document.getElementById('erpConfirmNoteInput');
   var errEl = document.getElementById('erpConfirmError');
   var iconEl = document.getElementById('erpConfirmIcon');
   var okBtn = document.getElementById('erpConfirmOk');
@@ -179,6 +188,16 @@ function erpLineGrid(cfg) {
       msgEl.textContent = opts.message || '';
       if (opts.sub) { subEl.textContent = opts.sub; subEl.hidden = false; } else { subEl.hidden = true; }
       renderDoc(opts.doc);
+      if (noteInputEl) {
+        if (requireNoteSel) {
+          var existingNoteEl = document.querySelector(requireNoteSel);
+          noteInputEl.value = existingNoteEl ? existingNoteEl.value : '';
+          noteInputEl.hidden = !! (existingNoteEl && existingNoteEl.value.trim());
+        } else {
+          noteInputEl.value = '';
+          noteInputEl.hidden = true;
+        }
+      }
       errEl.hidden = true;
       iconEl.className = 'erp-modal-icon' + (opts.variant === 'danger' ? ' danger' : opts.variant === 'approve' ? ' approve' : '');
       okBtn.className = 'btn ' + (opts.variant === 'danger' ? 'btn-danger' : 'btn-primary');
@@ -220,10 +239,15 @@ function erpLineGrid(cfg) {
     if (busy) return; // double-click / duplicate approval guard
     if (requireNoteSel) {
       var noteEl = document.querySelector(requireNoteSel);
+      var modalNoteVal = noteInputEl ? noteInputEl.value.trim() : '';
+      if (noteEl && !noteEl.value.trim() && modalNoteVal) {
+        noteEl.value = modalNoteVal;
+      }
       if (!noteEl || !noteEl.value.trim()) {
         errEl.textContent = ui.noteRequired || 'A rejection reason is required.';
         errEl.hidden = false;
-        if (noteEl && noteEl.focus) noteEl.focus();
+        if (noteInputEl) { noteInputEl.hidden = false; noteInputEl.focus(); }
+        else if (noteEl && noteEl.focus) noteEl.focus();
         return;
       }
     }
@@ -274,9 +298,22 @@ function erpLineGrid(cfg) {
       if (!ok) return; // Cancel → nothing changes
       form.dataset.erpConfirmed = '1';
       var go = (submitter && submitter.form === form) ? submitter : (src !== form ? src : null);
-      if (go && go.click) { go.click(); } else { form.submit(); }
+      if (go && go.name) {
+        var existingHidden = form.querySelector('input[type="hidden"][data-erp-submitter="1"]');
+        if (existingHidden) existingHidden.remove();
+        var hid = document.createElement('input');
+        hid.type = 'hidden';
+        hid.name = go.name;
+        hid.value = go.value || '';
+        hid.setAttribute('data-erp-submitter', '1');
+        form.appendChild(hid);
+      }
+      form.submit();
     });
   });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initModalAndToast);
+  else initModalAndToast();
 })();
 
 
@@ -359,11 +396,19 @@ function erpLineGrid(cfg) {
   }
 
   async function poll() {
+    if (!navigator.onLine) {
+      try {
+        var cached = JSON.parse(localStorage.getItem('ctc_cached_notifs') || '[]');
+        if (panel && !panel.hidden && cached.length) renderList(cached);
+      } catch (e) {}
+      return;
+    }
     try {
       var res = await fetch(window.ERP_NOTIF.endpoint, { credentials: 'same-origin' });
       if (!res.ok) return;
       var data = await res.json();
       var items = data.items || [];
+      try { localStorage.setItem('ctc_cached_notifs', JSON.stringify(items)); } catch (e) {}
       var fresh = items.filter(function (it) { return !knownIds[it.id]; });
       items.forEach(function (it) { knownIds[it.id] = 1; });
       saveKnown();
@@ -397,18 +442,41 @@ function erpLineGrid(cfg) {
     if (!wrap.contains(e.target)) { panel.hidden = true; if (bell) bell.setAttribute('aria-expanded', 'false'); }
   });
   if (markAll) markAll.addEventListener('click', async function () {
+    updateBadge(0);
+    if (list) list.querySelectorAll('.notif-item').forEach(function (el) { el.classList.remove('unread'); });
+    var queueMarkAll = function () {
+      if (window.OfflineSync && window.OfflineSync.saveOfflineEntry) {
+        window.OfflineSync.saveOfflineEntry({
+          type: 'form_replay',
+          title: 'Mark all notifications read',
+          action: window.ERP_NOTIF.mark,
+          form_entries: [['action', 'all-read'], ['csrf', window.ERP_NOTIF.csrf]]
+        });
+      }
+    };
+    if (!navigator.onLine) { queueMarkAll(); return; }
     try {
-      await fetch(window.ERP_NOTIF.mark, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'action=all-read&csrf=' + encodeURIComponent(window.ERP_NOTIF.csrf) });
-      updateBadge(0);
-      if (list) list.querySelectorAll('.notif-item').forEach(function (el) { el.classList.remove('unread'); });
-    } catch (e) {}
+      var r = await fetch(window.ERP_NOTIF.mark, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'action=all-read&csrf=' + encodeURIComponent(window.ERP_NOTIF.csrf) });
+      if (!r.ok) queueMarkAll();
+    } catch (e) { queueMarkAll(); }
   });
   if (list) list.addEventListener('click', function (e) {
     var item = e.target.closest('.notif-item'); if (!item) return;
     var id = parseInt(item.dataset.id || '0', 10); if (!id) return;
     item.classList.remove('unread');
     updateBadge(Math.max(0, unread - 1));
-    fetch(window.ERP_NOTIF.mark, { method: 'POST', credentials: 'same-origin', keepalive: true, headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'id=' + id + '&action=read&csrf=' + encodeURIComponent(window.ERP_NOTIF.csrf) }).catch(function () {});
+    var queueOne = function () {
+      if (window.OfflineSync && window.OfflineSync.saveOfflineEntry) {
+        window.OfflineSync.saveOfflineEntry({
+          type: 'form_replay',
+          title: 'Mark notification #' + id + ' read',
+          action: window.ERP_NOTIF.mark,
+          form_entries: [['id', String(id)], ['action', 'read'], ['csrf', window.ERP_NOTIF.csrf]]
+        });
+      }
+    };
+    if (!navigator.onLine) { queueOne(); return; }
+    fetch(window.ERP_NOTIF.mark, { method: 'POST', credentials: 'same-origin', keepalive: true, headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'id=' + id + '&action=read&csrf=' + encodeURIComponent(window.ERP_NOTIF.csrf) }).catch(queueOne);
   });
 
   setInterval(poll, 15000);

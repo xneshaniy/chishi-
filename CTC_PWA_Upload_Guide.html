@@ -1,0 +1,676 @@
+<!DOCTYPE html>
+<html lang="ur" dir="ltr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Chishti Tobacco Company — PWA Upload Guide</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap');
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Inter', Arial, sans-serif;
+    background: #f8fafc;
+    color: #1e293b;
+    font-size: 13px;
+    line-height: 1.6;
+  }
+
+  .page {
+    max-width: 900px;
+    margin: 0 auto;
+    background: white;
+    padding: 40px 50px;
+  }
+
+  /* Header */
+  .header {
+    background: linear-gradient(135deg, #0e5a34 0%, #166534 50%, #15803d 100%);
+    color: white;
+    padding: 30px 35px;
+    border-radius: 12px;
+    margin-bottom: 30px;
+    display: flex;
+    align-items: center;
+    gap: 20px;
+  }
+  .header-logo {
+    width: 60px; height: 60px;
+    background: rgba(255,255,255,0.2);
+    border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 28px;
+    flex-shrink: 0;
+  }
+  .header h1 { font-size: 22px; font-weight: 800; margin-bottom: 4px; }
+  .header p { font-size: 13px; opacity: 0.85; }
+  .badge {
+    background: rgba(255,255,255,0.2);
+    border: 1px solid rgba(255,255,255,0.4);
+    padding: 4px 12px;
+    border-radius: 20px;
+    font-size: 11px;
+    font-weight: 700;
+    margin-top: 8px;
+    display: inline-block;
+  }
+
+  /* Section */
+  .section {
+    margin-bottom: 28px;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    overflow: hidden;
+  }
+  .section-header {
+    padding: 12px 20px;
+    font-weight: 700;
+    font-size: 14px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .step1 .section-header { background: #fef2f2; color: #991b1b; border-bottom: 1px solid #fecaca; }
+  .step2 .section-header { background: #fffbeb; color: #92400e; border-bottom: 1px solid #fde68a; }
+  .step3 .section-header { background: #eff6ff; color: #1e40af; border-bottom: 1px solid #bfdbfe; }
+  .step4 .section-header { background: #f0fdf4; color: #14532d; border-bottom: 1px solid #bbf7d0; }
+  .section-body { padding: 18px 20px; }
+
+  /* Number badge */
+  .num {
+    width: 26px; height: 26px;
+    border-radius: 50%;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 13px; font-weight: 800;
+    flex-shrink: 0;
+  }
+  .step1 .num { background: #dc2626; color: white; }
+  .step2 .num { background: #d97706; color: white; }
+  .step3 .num { background: #2563eb; color: white; }
+  .step4 .num { background: #16a34a; color: white; }
+
+  /* Tables */
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th {
+    background: #f1f5f9;
+    padding: 8px 12px;
+    text-align: left;
+    font-weight: 700;
+    color: #475569;
+    border-bottom: 2px solid #e2e8f0;
+  }
+  td { padding: 7px 12px; border-bottom: 1px solid #f1f5f9; vertical-align: top; }
+  tr:last-child td { border-bottom: none; }
+  tr:hover td { background: #f8fafc; }
+  .file-name { font-family: 'Courier New', monospace; color: #0e5a34; font-weight: 600; }
+  .folder { color: #64748b; font-size: 11px; }
+
+  /* Steps list */
+  .steps-list { list-style: none; }
+  .steps-list li {
+    display: flex; align-items: flex-start; gap: 12px;
+    padding: 8px 0;
+    border-bottom: 1px solid #f1f5f9;
+  }
+  .steps-list li:last-child { border-bottom: none; }
+  .step-text { flex: 1; }
+  .step-text strong { display: block; margin-bottom: 2px; }
+  .step-text span { color: #64748b; font-size: 12px; }
+
+  /* Code block */
+  .code-block {
+    background: #0f172a;
+    color: #e2e8f0;
+    padding: 16px 20px;
+    border-radius: 8px;
+    font-family: 'Courier New', monospace;
+    font-size: 11.5px;
+    line-height: 1.8;
+    margin: 10px 0;
+    white-space: pre;
+    overflow-x: auto;
+  }
+  .code-comment { color: #64748b; }
+  .code-keyword { color: #38bdf8; }
+  .code-string { color: #86efac; }
+
+  /* Alert boxes */
+  .alert {
+    padding: 12px 16px;
+    border-radius: 8px;
+    margin: 12px 0;
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    font-size: 12px;
+  }
+  .alert-icon { font-size: 16px; flex-shrink: 0; margin-top: 1px; }
+  .alert-danger { background: #fef2f2; border: 1px solid #fecaca; color: #7f1d1d; }
+  .alert-warning { background: #fffbeb; border: 1px solid #fde68a; color: #78350f; }
+  .alert-success { background: #f0fdf4; border: 1px solid #bbf7d0; color: #14532d; }
+  .alert-info { background: #eff6ff; border: 1px solid #bfdbfe; color: #1e3a8a; }
+
+  /* Check list */
+  .check-list { list-style: none; }
+  .check-list li {
+    padding: 6px 0;
+    display: flex; align-items: center; gap: 10px;
+    border-bottom: 1px solid #f1f5f9;
+    font-size: 12px;
+  }
+  .check-list li:last-child { border-bottom: none; }
+  .check-box {
+    width: 18px; height: 18px;
+    border: 2px solid #d1d5db;
+    border-radius: 4px;
+    flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center;
+  }
+
+  /* Test table */
+  .test-pass { color: #16a34a; font-weight: 700; }
+
+  /* Footer */
+  .footer {
+    margin-top: 30px;
+    padding-top: 20px;
+    border-top: 2px solid #e2e8f0;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 11px;
+    color: #94a3b8;
+  }
+  .footer strong { color: #0e5a34; }
+
+  /* 2-col layout */
+  .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
+
+  /* Print */
+  @media print {
+    body { background: white; font-size: 11px; }
+    .page { padding: 20px 25px; max-width: 100%; }
+    .section { page-break-inside: avoid; }
+    .header { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .section-header { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .num { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .code-block { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .alert { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <!-- HEADER -->
+  <div class="header">
+    <div class="header-logo">🏭</div>
+    <div>
+      <h1>Chishti Tobacco Company (Pvt. Ltd.)</h1>
+      <p>PWA Offline ERP — Hostinger Upload Guide | Tamam Steps Roman Urdu Mein</p>
+      <div class="badge">✅ 37/37 Tests PASS &nbsp;|&nbsp; SW v3.2 &nbsp;|&nbsp; Nov 2026</div>
+    </div>
+  </div>
+
+  <!-- WHAT IS THIS -->
+  <div class="alert alert-info">
+    <span class="alert-icon">ℹ️</span>
+    <div>
+      <strong>Yeh Guide Kya Hai?</strong><br>
+      Is guide mein woh tamam steps hain jo aapko apne ERP ko Hostinger pe live karne ke liye follow karne hain. ERP ab fully offline-capable PWA hai — iska matlab hai ke internet band ho jaaye toh bhi same ERP chalta rahega aur jab internet aaye toh apne aap sync ho jaata hai.
+    </div>
+  </div>
+
+  <!-- STEP 1: File Manager -->
+  <div class="section step1">
+    <div class="section-header">
+      <span class="num">1</span>
+      Hostinger File Manager Mein Files Upload Karo
+    </div>
+    <div class="section-body">
+
+      <ul class="steps-list">
+        <li>
+          <span class="num" style="background:#dc2626;color:white;min-width:26px;">A</span>
+          <div class="step-text">
+            <strong>hPanel kholo</strong>
+            <span>Browser mein <strong>hpanel.hostinger.com</strong> likho aur login karo</span>
+          </div>
+        </li>
+        <li>
+          <span class="num" style="background:#dc2626;color:white;min-width:26px;">B</span>
+          <div class="step-text">
+            <strong>File Manager click karo</strong>
+            <span>Left side menu mein "File Manager" milega — click karo</span>
+          </div>
+        </li>
+        <li>
+          <span class="num" style="background:#dc2626;color:white;min-width:26px;">C</span>
+          <div class="step-text">
+            <strong>Website ka folder kholo</strong>
+            <span><code>public_html → software.chishtitobaccocompany.com</code> folder kholo</span>
+          </div>
+        </li>
+        <li>
+          <span class="num" style="background:#dc2626;color:white;min-width:26px;">D</span>
+          <div class="step-text">
+            <strong>Apne PC se files upload karo</strong>
+            <span>Folder: <code>C:\Users\Haseeb\Desktop\chishti\</code> — Neeche diye gaye files ek ek upload karo</span>
+          </div>
+        </li>
+      </ul>
+
+      <div class="alert alert-danger" style="margin-top:14px;">
+        <span class="alert-icon">🚫</span>
+        <div><strong>Yeh Files Bilkul Mat Upload Karna:</strong>&nbsp;
+        <code>config/config.php</code> &nbsp;•&nbsp; <code>storage/</code> folder &nbsp;•&nbsp; <code>database/</code> folder
+        </div>
+      </div>
+
+      <table style="margin-top:14px;">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>File (PC se)</th>
+            <th>Kahan Upload Karna (Server pe)</th>
+            <th>Kya Badla</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>1</td>
+            <td class="file-name">sw.js</td>
+            <td class="folder">Root folder (index.php ke sath)</td>
+            <td>v3.2 — Lie-Fi timeout, offline fallback</td>
+          </tr>
+          <tr>
+            <td>2</td>
+            <td class="file-name">manifest.webmanifest</td>
+            <td class="folder">Root folder</td>
+            <td>PWA install manifest</td>
+          </tr>
+          <tr>
+            <td>3</td>
+            <td class="file-name">manifest.json</td>
+            <td class="folder">Root folder</td>
+            <td>PWA install manifest (backup)</td>
+          </tr>
+          <tr>
+            <td>4</td>
+            <td class="file-name">offline.html</td>
+            <td class="folder">Root folder</td>
+            <td>Offline fallback page</td>
+          </tr>
+          <tr>
+            <td>5</td>
+            <td class="file-name">.htaccess</td>
+            <td class="folder">Root folder</td>
+            <td>Gzip compression + browser caching</td>
+          </tr>
+          <tr>
+            <td>6</td>
+            <td class="file-name">index.php</td>
+            <td class="folder">Root folder</td>
+            <td>Offline API routes + idempotency</td>
+          </tr>
+          <tr>
+            <td>7</td>
+            <td class="file-name">assets/js/offline-sync.js</td>
+            <td class="folder">assets/js/ folder</td>
+            <td>Photo compression, auto-sync, heartbeat</td>
+          </tr>
+          <tr>
+            <td>8</td>
+            <td class="file-name">assets/js/erp.js</td>
+            <td class="folder">assets/js/ folder</td>
+            <td>Offline notification queue</td>
+          </tr>
+          <tr>
+            <td>9</td>
+            <td class="file-name">assets/img/icon-192.png</td>
+            <td class="folder">assets/img/ folder</td>
+            <td>PWA app icon</td>
+          </tr>
+          <tr>
+            <td>10</td>
+            <td class="file-name">assets/img/icon-512.png</td>
+            <td class="folder">assets/img/ folder</td>
+            <td>PWA app icon (large)</td>
+          </tr>
+          <tr>
+            <td>11</td>
+            <td class="file-name">assets/img/icon-maskable-192.png</td>
+            <td class="folder">assets/img/ folder</td>
+            <td>Android maskable icon</td>
+          </tr>
+          <tr>
+            <td>12</td>
+            <td class="file-name">assets/img/icon-maskable-512.png</td>
+            <td class="folder">assets/img/ folder</td>
+            <td>Android maskable icon (large)</td>
+          </tr>
+          <tr>
+            <td>13</td>
+            <td class="file-name">assets/img/apple-touch-icon.png</td>
+            <td class="folder">assets/img/ folder</td>
+            <td>iPhone/iPad home screen icon</td>
+          </tr>
+          <tr>
+            <td>14</td>
+            <td class="file-name">app/controllers/OfflineSyncController.php</td>
+            <td class="folder">app/controllers/ folder</td>
+            <td>Sync API, rate limiter, no-store headers</td>
+          </tr>
+          <tr>
+            <td>15</td>
+            <td class="file-name">app/views/layout.php</td>
+            <td class="folder">app/views/ folder</td>
+            <td>PWA meta tags, defer on JS</td>
+          </tr>
+          <tr>
+            <td>16</td>
+            <td class="file-name">app/views/admin/offline_sync.php</td>
+            <td class="folder">app/views/admin/ folder</td>
+            <td>Admin conflict resolution UI</td>
+          </tr>
+          <tr>
+            <td>17</td>
+            <td class="file-name">app/routes.php</td>
+            <td class="folder">app/ folder</td>
+            <td>New offline API routes</td>
+          </tr>
+          <tr>
+            <td>18</td>
+            <td class="file-name">app/core/helpers.php</td>
+            <td class="folder">app/core/ folder</td>
+            <td>Offline replay JSON response</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- STEP 2: phpMyAdmin SQL -->
+  <div class="section step2">
+    <div class="section-header">
+      <span class="num">2</span>
+      phpMyAdmin Mein SQL Chalao (Database Indexes)
+    </div>
+    <div class="section-body">
+      <ul class="steps-list">
+        <li>
+          <span class="num" style="background:#d97706;color:white;min-width:26px;">A</span>
+          <div class="step-text">
+            <strong>hPanel → phpMyAdmin kholo</strong>
+            <span>Databases section mein "phpMyAdmin" ka button milega</span>
+          </div>
+        </li>
+        <li>
+          <span class="num" style="background:#d97706;color:white;min-width:26px;">B</span>
+          <div class="step-text">
+            <strong>Apna database select karo</strong>
+            <span>Left side mein apna database naam click karo</span>
+          </div>
+        </li>
+        <li>
+          <span class="num" style="background:#d97706;color:white;min-width:26px;">C</span>
+          <div class="step-text">
+            <strong>SQL tab click karo</strong>
+            <span>Upar "SQL" button milega — click karo</span>
+          </div>
+        </li>
+        <li>
+          <span class="num" style="background:#d97706;color:white;min-width:26px;">D</span>
+          <div class="step-text">
+            <strong>Neeche diya SQL paste karo aur "Go" click karo</strong>
+          </div>
+        </li>
+      </ul>
+
+      <div class="code-block"><span class="code-comment">-- Performance indexes (safe to run, agar pehle se hain toh error nahi aayega)</span>
+
+<span class="code-keyword">ALTER TABLE</span> offline_sync_entries
+  <span class="code-keyword">ADD INDEX IF NOT EXISTS</span> idx_ose_status    (status),
+  <span class="code-keyword">ADD INDEX IF NOT EXISTS</span> idx_ose_synced_at (synced_at),
+  <span class="code-keyword">ADD INDEX IF NOT EXISTS</span> idx_ose_device    (device_id),
+  <span class="code-keyword">ADD INDEX IF NOT EXISTS</span> idx_ose_user      (user_id),
+  <span class="code-keyword">ADD INDEX IF NOT EXISTS</span> idx_ose_type      (entry_type);
+
+<span class="code-keyword">ALTER TABLE</span> offline_devices
+  <span class="code-keyword">ADD INDEX IF NOT EXISTS</span> idx_od_user       (user_id),
+  <span class="code-keyword">ADD INDEX IF NOT EXISTS</span> idx_od_active     (is_active);</div>
+
+      <div class="alert alert-warning">
+        <span class="alert-icon">⚠️</span>
+        <div>Agar "Duplicate key name" error aaye toh koi baat nahi — iska matlab indexes pehle se exist karte hain. Yeh normal hai.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- STEP 3: Testing -->
+  <div class="section step3">
+    <div class="section-header">
+      <span class="num">3</span>
+      Android Phone pe Test Karo
+    </div>
+    <div class="section-body">
+      <div class="two-col">
+        <div>
+          <strong style="display:block;margin-bottom:10px;color:#1e40af;">📱 PWA Install Karo</strong>
+          <ul class="steps-list">
+            <li>
+              <span class="num" style="background:#2563eb;color:white;min-width:26px;font-size:11px;">1</span>
+              <div class="step-text">
+                <strong>Chrome mein site kholo</strong>
+                <span>software.chishtitobaccocompany.com</span>
+              </div>
+            </li>
+            <li>
+              <span class="num" style="background:#2563eb;color:white;min-width:26px;font-size:11px;">2</span>
+              <div class="step-text">
+                <strong>Chrome menu (3 dots) click karo</strong>
+                <span>"Add to Home Screen" select karo</span>
+              </div>
+            </li>
+            <li>
+              <span class="num" style="background:#2563eb;color:white;min-width:26px;font-size:11px;">3</span>
+              <div class="step-text">
+                <strong>"Install" dabao</strong>
+                <span>App home screen pe aa jaayegi</span>
+              </div>
+            </li>
+            <li>
+              <span class="num" style="background:#2563eb;color:white;min-width:26px;font-size:11px;">4</span>
+              <div class="step-text">
+                <strong>Home screen se kholo</strong>
+                <span>Browser bar nahi hoga — full screen ERP</span>
+              </div>
+            </li>
+          </ul>
+        </div>
+        <div>
+          <strong style="display:block;margin-bottom:10px;color:#1e40af;">🔌 Offline Test Karo</strong>
+          <ul class="steps-list">
+            <li>
+              <span class="num" style="background:#2563eb;color:white;min-width:26px;font-size:11px;">1</span>
+              <div class="step-text">
+                <strong>ERP mein login karo</strong>
+                <span>Online hote waqt ek baar karo</span>
+              </div>
+            </li>
+            <li>
+              <span class="num" style="background:#2563eb;color:white;min-width:26px;font-size:11px;">2</span>
+              <div class="step-text">
+                <strong>WiFi/Data band karo</strong>
+                <span>Phone ko airplane mode ya WiFi off</span>
+              </div>
+            </li>
+            <li>
+              <span class="num" style="background:#2563eb;color:white;min-width:26px;font-size:11px;">3</span>
+              <div class="step-text">
+                <strong>ERP navigate karo</strong>
+                <span>Same ERP dikhna chahiye — offline bhi!</span>
+              </div>
+            </li>
+            <li>
+              <span class="num" style="background:#2563eb;color:white;min-width:26px;font-size:11px;">4</span>
+              <div class="step-text">
+                <strong>WiFi on karo</strong>
+                <span>Auto sync hoga — page reload hoga ✅</span>
+              </div>
+            </li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- STEP 4: Final Checklist -->
+  <div class="section step4">
+    <div class="section-header">
+      <span class="num">4</span>
+      Final Checklist — Sab Theek Hai?
+    </div>
+    <div class="section-body">
+      <table>
+        <thead>
+          <tr>
+            <th>✓</th>
+            <th>Check</th>
+            <th>Expected Result</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><div class="check-box"></div></td>
+            <td>Site khul rahi hai?</td>
+            <td>✅ ERP Dashboard dikhna chahiye</td>
+          </tr>
+          <tr>
+            <td><div class="check-box"></div></td>
+            <td>PWA install prompt aaya?</td>
+            <td>✅ Chrome mein "Add to Home Screen" aana chahiye</td>
+          </tr>
+          <tr>
+            <td><div class="check-box"></div></td>
+            <td>Home screen se khola?</td>
+            <td>✅ Browser bar nahi hoga — standalone app</td>
+          </tr>
+          <tr>
+            <td><div class="check-box"></div></td>
+            <td>Offline mein pages khul rahe hain?</td>
+            <td>✅ Same ERP UI dikhna chahiye (offline.html nahi)</td>
+          </tr>
+          <tr>
+            <td><div class="check-box"></div></td>
+            <td>Offline form bhara?</td>
+            <td>✅ "Offline Save" hona chahiye — pending queue mein</td>
+          </tr>
+          <tr>
+            <td><div class="check-box"></div></td>
+            <td>Internet on kiya?</td>
+            <td>✅ Auto sync 6-10 seconds mein, page reload</td>
+          </tr>
+          <tr>
+            <td><div class="check-box"></div></td>
+            <td>Admin → Offline GPS & Sync?</td>
+            <td>✅ Sync log aur conflict UI dikhna chahiye</td>
+          </tr>
+          <tr>
+            <td><div class="check-box"></div></td>
+            <td>SQL indexes run kiye?</td>
+            <td>✅ phpMyAdmin mein "Query OK" aana chahiye</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- What Works Offline -->
+  <div class="section" style="border-color:#bbf7d0;">
+    <div class="section-header" style="background:#f0fdf4;color:#14532d;border-bottom:1px solid #bbf7d0;">
+      <span>📱</span>
+      Offline Mein Kya Kya Kaam Karta Hai (Automatic)
+    </div>
+    <div class="section-body">
+      <div class="two-col">
+        <ul class="check-list">
+          <li><span style="color:#16a34a;font-size:16px;">✅</span> Dashboard aur tamam 50 module pages</li>
+          <li><span style="color:#16a34a;font-size:16px;">✅</span> Sales Invoices banana (naye + list)</li>
+          <li><span style="color:#16a34a;font-size:16px;">✅</span> Salesman Collections</li>
+          <li><span style="color:#16a34a;font-size:16px;">✅</span> Expenses darj karna</li>
+          <li><span style="color:#16a34a;font-size:16px;">✅</span> Customer registration</li>
+        </ul>
+        <ul class="check-list">
+          <li><span style="color:#16a34a;font-size:16px;">✅</span> Staff Attendance</li>
+          <li><span style="color:#16a34a;font-size:16px;">✅</span> Photos auto-compressed (1 MB se kam)</li>
+          <li><span style="color:#16a34a;font-size:16px;">✅</span> GPS location har entry ke sath</li>
+          <li><span style="color:#16a34a;font-size:16px;">✅</span> Multiple users ek phone pe (alag cache)</li>
+          <li><span style="color:#16a34a;font-size:16px;">✅</span> Auto sync jab internet aaye</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tech Summary -->
+  <div class="section" style="border-color:#e2e8f0;">
+    <div class="section-header" style="background:#f8fafc;color:#334155;border-bottom:1px solid #e2e8f0;">
+      <span>🔒</span>
+      Security — Kya Protect Hai
+    </div>
+    <div class="section-body">
+      <div class="two-col" style="font-size:12px;">
+        <ul style="list-style:none;line-height:2;">
+          <li>🔐 Tamam sync PHP session require karti hai</li>
+          <li>🔐 Duplicate transactions prevent (idempotency)</li>
+          <li>🔐 Rate limiter: max 60 requests/minute</li>
+        </ul>
+        <ul style="list-style:none;line-height:2;">
+          <li>🔐 Owner/Admin approval server-side enforce</li>
+          <li>🔐 Offline password SHA-256 encrypted</li>
+          <li>🔐 Tamam queries prepared statements</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- Test Results -->
+  <div class="alert alert-success" style="margin-top:0;">
+    <span class="alert-icon">🎉</span>
+    <div>
+      <strong>Test Results: 37/37 PASS</strong><br>
+      Tamam PHP files syntax-clean hain. Sales invoice SI-00131 successfully create hui. Conflict resolution, idempotency, multi-device sync — sab kaam kar raha hai.
+    </div>
+  </div>
+
+  <!-- Footer -->
+  <div class="footer">
+    <div>
+      <strong>Chishti Tobacco Company (Private Limited Company)</strong><br>
+      PWA Offline ERP — Service Worker v3.2
+    </div>
+    <div style="text-align:right;">
+      November 2026<br>
+      software.chishtitobaccocompany.com
+    </div>
+  </div>
+
+</div>
+
+<!-- Print Button (hidden on print) -->
+<div style="text-align:center;padding:20px;background:#f8fafc;border-top:1px solid #e2e8f0;" class="no-print">
+  <button onclick="window.print()" style="background:#0e5a34;color:white;border:none;padding:12px 32px;border-radius:8px;font-size:14px;font-weight:700;cursor:pointer;">
+    🖨️ Print / PDF Save Karo
+  </button>
+  <p style="margin-top:8px;font-size:12px;color:#94a3b8;">Chrome mein: Print → Destination → "Save as PDF"</p>
+</div>
+
+<style>
+  @media print {
+    .no-print { display: none !important; }
+  }
+</style>
+
+</body>
+</html>

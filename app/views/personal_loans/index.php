@@ -4,6 +4,8 @@ $from = $from ?? inp('from');
 $to = $to ?? inp('to');
 $dateType = $dateType ?? inp('date_type', 'loan_date');
 $accounts = $accounts ?? db_all("SELECT id, name, type FROM cash_bank_accounts WHERE is_active = 1 ORDER BY type, name");
+$peopleOutstanding = (int)($summary['people_outstanding'] ?? 0);
+$loanCount = (int)($summary['count'] ?? 0);
 ?>
 
 <style>
@@ -16,8 +18,8 @@ dialog.native-modal::backdrop {
 <!-- ═══════════════════ HEADER ═══════════════════ -->
 <div class="simple-hero no-print" style="padding:14px 20px;margin-bottom:14px">
   <div class="greet">
-    <span style="font-size:24px;font-weight:800"><?= e(dasti_label()) ?></span><br>
-    <small><?= __('قرض / دستی ریکارڈ — لوگوں کو دی گئی رقم، واپسی کی متوقع تاریخ، بینک و کیش وصولی، اور بقایا رقم کا مکمل حساب') ?></small>
+    <span style="font-size:24px;font-weight:800"><?= e(dasti_label()) ?></span>
+    <small><?= __('Dasti / personal loan record — money given, expected return dates, cash and bank recoveries, and outstanding balance.') ?></small>
   </div>
 </div>
 
@@ -59,7 +61,7 @@ dialog.native-modal::backdrop {
   <span style="flex:1"></span>
   
   <?php if (Auth::can('personal_loans.manage')): ?>
-    <a class="btn btn-primary" href="<?= e(url('personal-loans/new')) ?>">+ <?= __('Give New Loan / Dasti (+ نیا قرض / دستی)') ?></a>
+    <a class="btn btn-primary" href="<?= e(url('personal-loans/new')) ?>">+ <?= __('Give New Loan (Dasti)') ?></a>
   <?php endif; ?>
   <button class="btn btn-outline no-print" type="button" onclick="window.print()">🖨 <?= __('Print') ?></button>
 </form>
@@ -67,19 +69,19 @@ dialog.native-modal::backdrop {
 <!-- ═══════════════════ STAT STRIP ═══════════════════ -->
 <div class="stat-strip" style="grid-template-columns:repeat(auto-fit,minmax(190px,1fr));margin-bottom:16px">
   <div class="stat-chip" style="border-color:#f2b8b5;background:#fff5f5">
-    <div class="sc-lbl" style="color:#991b1b"><?= __('Total Remaining / Total Outstanding') ?></div>
+    <div class="sc-lbl" style="color:#991b1b"><?= __('Total Outstanding') ?></div>
     <div class="sc-val" style="color:#b91c1c;font-size:24px;font-weight:800"><?= money($summary['outstanding']) ?></div>
-    <div class="sc-sub"><?= (int)$summary['people_outstanding'] ?> <?= __('people have remaining balance') ?></div>
+    <div class="sc-sub"><?= $peopleOutstanding ?> <?= $peopleOutstanding === 1 ? __('person has outstanding balance') : __('people have outstanding balance') ?></div>
   </div>
 
   <div class="stat-chip" style="border-color:#bfdbfe;background:#eff6ff">
     <div class="sc-lbl" style="color:#1e40af"><?= __('Total Loan Given') ?></div>
     <div class="sc-val" style="color:#1d4ed8;font-size:24px;font-weight:800"><?= money($summary['original']) ?></div>
-    <div class="sc-sub"><?= (int)$summary['count'] ?> <?= __('total loans recorded') ?></div>
+    <div class="sc-sub"><?= $loanCount ?> <?= $loanCount === 1 ? __('loan recorded') : __('total loans recorded') ?></div>
   </div>
 
   <div class="stat-chip" style="border-color:#bbf7d0;background:#f0fdf4">
-    <div class="sc-lbl" style="color:#166534"><?= __('Total Repaid / Total Repaid') ?></div>
+    <div class="sc-lbl" style="color:#166534"><?= __('Total Repaid') ?></div>
     <div class="sc-val" style="color:#15803d;font-size:24px;font-weight:800"><?= money($summary['repaid']) ?></div>
     <div class="sc-sub"><?= __('credited into cash/bank accounts') ?></div>
   </div>
@@ -94,7 +96,7 @@ dialog.native-modal::backdrop {
 <!-- ═══════════════════ TABLE ═══════════════════ -->
 <div class="panel print-area">
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
-    <h2 style="margin:0"><?= __('Loans / Personal Loans Register') ?></h2>
+    <h2 style="margin:0"><?= __('Loans / Dasti Register') ?></h2>
     <span class="badge blue"><?= count($loans) ?> <?= __('Records') ?></span>
   </div>
 
@@ -118,7 +120,7 @@ dialog.native-modal::backdrop {
       <tbody>
         <?php foreach ($loans as $l):
           $badge = ['pending' => 'amber', 'partial' => 'blue', 'paid' => 'green', 'overdue' => 'red', 'cancelled' => 'gray'][$l['status']] ?? 'gray';
-          $lbl = ['pending' => __('Pending / Active'), 'partial' => __('Partially Paid'), 'paid' => __('Fully Paid'), 'overdue' => __('OVERDUE'), 'cancelled' => __('Cancelled')][$l['status']] ?? $l['status'];
+          $lbl = ['pending' => __('Pending / Active'), 'partial' => __('Partially Paid'), 'paid' => __('Fully Paid'), 'overdue' => __('Overdue'), 'cancelled' => __('Cancelled')][$l['status']] ?? $l['status'];
           $isPast = !empty($l['expected_date']) && strtotime($l['expected_date']) < strtotime(date('Y-m-d')) && $l['remaining_amount'] > 0.004;
           $dlgRepayId = 'dlg-repay-' . (int)$l['id'];
         ?>
@@ -139,7 +141,7 @@ dialog.native-modal::backdrop {
           <td style="<?= $isPast ? 'color:#b91c1c;font-weight:700' : '' ?>">
             <?= $l['expected_date'] ? e(date_display($l['expected_date'])) : '—' ?>
             <?php if ($isPast): ?>
-              <br><small style="color:#b91c1c"><?= __('(Overdue)') ?></small>
+              <br><small style="color:#b91c1c">(<?= __('Overdue') ?>)</small>
             <?php endif; ?>
           </td>
           <td>
@@ -191,26 +193,26 @@ dialog.native-modal::backdrop {
                 <?= csrf_field() ?>
                 <div class="form-grid" style="grid-template-columns:1fr;gap:12px">
                   <div>
-                    <label class="f"><?= __('Repayment Date *') ?></label>
+                    <label class="f"><?= __('Repayment Date') ?> *</label>
                     <input class="f" type="date" name="repayment_date" required value="<?= e(today()) ?>">
                   </div>
                   <div>
-                    <label class="f"><?= __('Amount Received *') ?></label>
+                    <label class="f"><?= __('Amount Received') ?> *</label>
                     <input class="f num" type="number" step="0.01" min="0.01" max="<?= e((string)$l['remaining_amount']) ?>" name="amount" required value="<?= e((string)$l['remaining_amount']) ?>" style="font-size:16px;font-weight:700;color:#15803d">
-                    <small class="muted"><?= __('جیسے 10 ہزار میں سے 5 ہزار واپس کیے تو 5 ہزار ڈالیں') ?></small>
+                    <small class="muted"><?= __('e.g. If Rs 10,000 was given and Rs 5,000 is returned, enter 5,000.') ?></small>
                   </div>
                   <div>
-                    <label class="f"><?= __('Deposit To Account *') ?></label>
+                    <label class="f"><?= __('Deposit To Account') ?> *</label>
                     <select class="f" name="account_id" required>
                       <?php foreach ($accounts as $a): ?>
                         <option value="<?= (int)$a['id'] ?>"><?= e($a['name']) ?> (<?= strtoupper(e($a['type'])) ?>)</option>
                       <?php endforeach; ?>
                     </select>
-                    <small class="muted"><?= __('اس اکاؤنٹ میں رقم جمع ہو کر بیلنس بڑھ جائے گا') ?></small>
+                    <small class="muted"><?= __('The amount will be deposited into this account and its balance will increase.') ?></small>
                   </div>
                   <div>
                     <label class="f"><?= __('Payment Note') ?></label>
-                    <input class="f" name="note" placeholder="<?= e(__('e.g. Cash received / online bank transfer')) ?>">
+                    <input class="f" name="note" placeholder="<?= e(__('e.g. Cash / online bank transfer')) ?>">
                   </div>
                 </div>
                 <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px">

@@ -57,7 +57,7 @@ foreach ($products as $p) {
         $n = 2;
         do { $sku = preg_replace('/-0*(\d+)(F)?$/', '-0' . $n . '$2', $p['sku']); $n++; } while ((int)$pdo->query('SELECT COUNT(*) FROM products WHERE sku = ' . $pdo->quote($sku))->fetchColumn() > 0 && $n < 10);
     }
-    $pdo->prepare('INSERT INTO products (sku, name, category_id, unit_id, kind, pack_size, purchase_price, sale_price, issue_rate, min_price, tax_rate, reorder_level, has_expiry, is_active, created_at) VALUES (?, ?, ?, NULL, \'finished\', NULL, 0, 0, 0, 0, 0, 0, 0, 1, ?)')
+    $pdo->prepare('INSERT INTO products (sku, name, category_id, unit_id, kind, pack_size, purchase_price, sale_price, issue_rate, min_price, reorder_level, has_expiry, is_active, created_at) VALUES (?, ?, ?, NULL, \'finished\', NULL, 0, 0, 0, 0, 0, 0, 1, ?)')
         ->execute([$sku, $p['name'], $catId, date('Y-m-d H:i:s')]);
     echo "CREATED: {$p['name']}  (SKU {$sku})\n";
     $fin++;

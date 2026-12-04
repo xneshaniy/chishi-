@@ -13,7 +13,7 @@
     <strong class="mono" style="font-size:18px"><?= e($p['payment_no']) ?></strong><br>
     <span class="muted"><?= __('Date:') ?><?= date_display($p['date']) ?></span><br>
     <span class="muted"><?= __('Paid from:') ?><?= e($p['account']) ?></span><br>
-    <span class="muted"><?= __('Method:') ?><?= strtoupper(e($p['payment_type'])) ?></span>
+    <span class="muted"><?= __('Method:') ?><?= strtoupper(e($p['payment_type'] ?? 'cash')) ?></span>
   </div>
 </div>
 <table class="tbl" style="margin-top:14px"><tbody>
@@ -26,7 +26,7 @@
   <div style="text-align:center;min-width:150px;border-top:1px solid var(--charcoal);padding-top:6px"><?= __('Received by') ?></div>
   <div style="text-align:center;min-width:150px;border-top:1px solid var(--charcoal);padding-top:6px"><?= __('Owner / Admin') ?></div>
 </div>
-<p class="help"><?= __('Status:') ?><?= strtoupper(e($p['status'])) ?><?= !empty($p['journal_entry_id']) ? ' · ' . __('Journal posted') : '' ?><?= __(' · Generated') ?> <?= dt_display(now_local()) ?><?= __(' · Software: JUSTI NUMBER ONE ERP') ?></p>
+<p class="help"><?= __('Status:') ?><?= strtoupper(e($p['status'])) ?><?= !empty($p['journal_entry_id']) ? ' · ' . __('Journal posted') : '' ?><?= __(' · Generated') ?> <?= dt_display(now_local()) ?></p>
 </div>
 <div class="btn-group no-print mt">
   <button class="btn btn-dark" onclick="window.print()"><?= __('🖨 Print / Save as PDF') ?></button>

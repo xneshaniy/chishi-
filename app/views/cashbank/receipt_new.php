@@ -1,4 +1,5 @@
 <?php $title = __('New Customer Receipt'); ?>
+<?php partial('partials/approval_notice', ['noticeKey' => 'Payment approval notice']); ?>
 <form method="post" class="panel"><?= csrf_field() ?><?= idempotency_input() ?>
 <h2><?= __('Customer Payment Received') ?></h2>
 <div class="form-grid">

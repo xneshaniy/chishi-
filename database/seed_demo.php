@@ -38,7 +38,7 @@ function seed_demo(PDO $pdo): void {
     $catPkg = (int)$pdo->query("SELECT id FROM product_categories WHERE name = 'DEMO — Packaging'")->fetchColumn();
 
     $pFind = $pdo->prepare('SELECT id FROM products WHERE sku = ?');
-    $pIns = $pdo->prepare('INSERT INTO products (sku, name, category_id, unit_id, kind, pack_size, purchase_price, sale_price, tax_rate, reorder_level, is_active, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,1,?)');
+    $pIns = $pdo->prepare('INSERT INTO products (sku, name, category_id, unit_id, kind, pack_size, purchase_price, sale_price, reorder_level, is_active, created_at) VALUES (?,?,?,?,?,?,?,?,?,1,?)');
     $now = date('Y-m-d H:i:s');
     $products = [
         ['DEMO-FG-10', 'DEMO JUSTI Number One 10s (Carton)', $catFin, $packUnit, 'finished', '50 cartons/case', 15000, 22500, 18, 20, $now],

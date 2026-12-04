@@ -52,7 +52,7 @@ $presets = ['Labour', 'Manager', 'Accountant', 'Cleaning Staff', 'Office Staff']
       <?php if ($canSetFin): ?><input class="f" type="number" step="0.01" min="0" name="salary_rate" required value="<?= e($p['salary_rate'] ?? '0.00') ?>">
       <?php else: ?><input class="f" disabled value="<?= e(number_format((float)($p['salary_rate'] ?? 0), 2)) ?>"><input type="hidden" name="salary_rate" value="<?= e($p['salary_rate'] ?? '0') ?>"><?php endif; ?>
     </div>
-    <div><label class="f"><?= __('Payment') ?></label><select class="f" name="payment_method"><option value="cash" <?= ($p['payment_method'] ?? 'cash') === 'cash' ? 'selected' : '' ?>><?= __('Cash') ?></option><option value="bank" <?= ($p['payment_method'] ?? '') === 'bank' ? 'selected' : '' ?>><?= __('Bank') ?></option></select></div>
+    <!-- Payment method is selected when paying salary, not on the employee profile. -->
     <div class="span-2"><label class="f"><?= __('Address') ?></label><input class="f" name="address" value="<?= e($p['address'] ?? '') ?>" placeholder="<?= __('Home address') ?>"></div>
   </div>
 

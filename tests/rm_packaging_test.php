@@ -49,7 +49,7 @@ db_insert('product_packaging', ['product_id' => $fg, 'pack_pieces' => 12, 'bundl
 
 function insertPurchase(int $invoiceId, int $productId, float $qty, string $unit, float $costPerOriginalUnit, int $kgId): int {
     $qtyKg = UnitConverter::toKg($qty, $unit);
-    return db_insert('purchase_items', ['invoice_id' => $invoiceId, 'product_id' => $productId, 'qty' => $qty, 'unit_short' => $unit, 'qty_kg' => $qtyKg, 'unit_cost' => $costPerOriginalUnit, 'discount' => 0, 'tax_rate' => 0, 'tax_amount' => 0, 'line_total' => round($qty * $costPerOriginalUnit, 2), 'is_bonus' => 0]);
+    return db_insert('purchase_items', ['invoice_id' => $invoiceId, 'product_id' => $productId, 'qty' => $qty, 'unit_short' => $unit, 'qty_kg' => $qtyKg, 'unit_cost' => $costPerOriginalUnit, 'discount' => 0, 'tax_amount' => 0, 'line_total' => round($qty * $costPerOriginalUnit, 2), 'is_bonus' => 0]);
 }
 function newInvoice(int $supplier, int $warehouse, string $no): int {
     return db_insert('purchase_invoices', ['invoice_no' => 'TMP-' . bin2hex(random_bytes(4)), 'supplier_id' => $supplier, 'supplier_invoice_no' => $no, 'date' => today(), 'payment_type' => 'credit', 'warehouse_id' => $warehouse, 'subtotal' => 0, 'discount' => 0, 'tax' => 0, 'total' => 0, 'status' => 'posted', 'payment_status' => 'unpaid', 'amount_paid' => 0, 'created_by' => 1, 'created_at' => now_local()]);

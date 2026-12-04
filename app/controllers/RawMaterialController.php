@@ -53,6 +53,29 @@ final class RawMaterialController {
         redirect('inventory/raw-usage');
     }
 
+    /** Cancel every posted usage entry for one date + material (Owner/Admin only) — returns stock once per entry. */
+    public static function cancelUsageGroup(): void {
+        require_post(); csrf_verify();
+        if (!is_owner_or_admin()) { http_response_code(403); exit('Forbidden — only Owner/Admin can cancel usage entries.'); }
+        $date = RawMaterial::validDate(inp('date', '')) ? inp('date') : '';
+        $productId = intv(inp('product_id'));
+        $reason = trim(inp('reason'));
+        $back = ['date' => $date !== '' ? $date : today()];
+        if ($date === '' || $productId <= 0) { flash('error', __('Invalid usage entry selection.')); redirect('inventory/raw-usage', $back); }
+        if ($reason === '') { flash('error', __('A reason is required to cancel.')); redirect('inventory/raw-usage', $back); }
+        try {
+            $rows = db_all("SELECT id FROM rm_daily_usage WHERE usage_date = ? AND product_id = ? AND status = 'posted'", [$date, $productId]);
+            if (!$rows) { flash('error', __('No posted usage entries found for this row.')); redirect('inventory/raw-usage', $back); }
+            Database::transaction(function () use ($rows, $reason) {
+                foreach ($rows as $r) {
+                    RawMaterial::cancelUsage((int)$r['id'], (int)($_SESSION['user_id'] ?? 0), $reason);
+                }
+            });
+            flash('success', sprintf(__('%d usage entries cancelled — stock returned.'), count($rows)));
+        } catch (Throwable $e) { flash('error', $e->getMessage()); }
+        redirect('inventory/raw-usage', $back);
+    }
+
     /** Date-range / material-wise usage report — Owner/Admin see money, Manager sees only qty. */
     public static function report(): void {
         if (!Auth::can('rm.usage')) { http_response_code(403); exit('Forbidden'); }

@@ -149,9 +149,13 @@ function openMarkLeftModal(type, id, name) {
   document.getElementById('leftTargetName').textContent = name;
   modal.style.display = 'flex';
   modal.hidden = false;
+  // force reflow so the opacity transition runs, then show
+  void modal.offsetWidth;
+  modal.classList.add('open');
 }
 function closeMarkLeftModal() {
   var modal = document.getElementById('markLeftModal');
+  modal.classList.remove('open');
   modal.style.display = 'none';
   modal.hidden = true;
 }

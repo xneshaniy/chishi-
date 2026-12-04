@@ -20,6 +20,70 @@ CREATE TABLE approval_requests (
   UNIQUE (reference_type, reference_id, request_type)
 );
 
+-- Record edit control: durable creator metadata + pending field changes
+CREATE TABLE IF NOT EXISTS edit_record_owners (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  entity VARCHAR(80) NOT NULL,
+  entity_id INT NOT NULL,
+  created_by INT NOT NULL,
+  created_at DATETIME NOT NULL,
+  updated_by INT NULL,
+  updated_at DATETIME NULL,
+  source VARCHAR(30) NOT NULL DEFAULT 'insert',
+  UNIQUE (entity, entity_id)
+);
+
+CREATE TABLE IF NOT EXISTS edit_change_requests (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  entity VARCHAR(80) NOT NULL,
+  entity_id INT NOT NULL,
+  route VARCHAR(160) NOT NULL,
+  requested_by INT NOT NULL,
+  requested_at DATETIME NOT NULL,
+  status VARCHAR(12) NOT NULL DEFAULT 'pending',
+  proposed_changes TEXT NOT NULL,
+  before_values TEXT NULL,
+  approval_request_id INT NULL,
+  controller VARCHAR(120) NULL,
+  method VARCHAR(120) NULL,
+  decided_by INT NULL,
+  decided_at DATETIME NULL,
+  decision_note TEXT NULL,
+  applied_by INT NULL,
+  applied_at DATETIME NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_eco_entity ON edit_record_owners (entity, entity_id);
+CREATE INDEX IF NOT EXISTS idx_ecr_status ON edit_change_requests (status, requested_at);
+CREATE INDEX IF NOT EXISTS idx_ecr_entity ON edit_change_requests (entity, entity_id);
+
+-- New-record control: pending Manager/Accountant creates, payments and daily entries
+CREATE TABLE IF NOT EXISTS create_change_requests (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  route VARCHAR(160) NOT NULL,
+  request_type VARCHAR(40) NOT NULL,
+  party VARCHAR(160) NULL,
+  amount DECIMAL(18,2) NOT NULL DEFAULT 0,
+  requested_by INT NOT NULL,
+  requested_at DATETIME NOT NULL,
+  status VARCHAR(12) NOT NULL DEFAULT 'pending',
+  payload TEXT NOT NULL,
+  query TEXT NULL,
+  payload_hash VARCHAR(64) NOT NULL,
+  approval_request_id INT NULL,
+  controller VARCHAR(120) NULL,
+  method VARCHAR(120) NULL,
+  decided_by INT NULL,
+  decided_at DATETIME NULL,
+  decision_note TEXT NULL,
+  applied_by INT NULL,
+  applied_at DATETIME NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_ccr_status ON create_change_requests (status, requested_at);
+CREATE INDEX IF NOT EXISTS idx_ccr_hash ON create_change_requests (requested_by, payload_hash);
+
 CREATE TABLE areas (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   province_id INT NULL,
@@ -437,7 +501,7 @@ CREATE TABLE expense_categories (
   name VARCHAR(100) NOT NULL UNIQUE,
   gl_account_id INT NOT NULL,               -- linked expense account
   is_active INTEGER NOT NULL DEFAULT 1
-, is_archived INTEGER NOT NULL DEFAULT 0);
+, is_archived INTEGER NOT NULL DEFAULT 0, slug VARCHAR(80) NULL, category_group VARCHAR(60) NULL, field_template VARCHAR(60) NULL, custom_fields TEXT NULL, sort_order INT NOT NULL DEFAULT 0);
 
 CREATE TABLE expenses (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -454,7 +518,7 @@ CREATE TABLE expenses (
   journal_entry_id INT NULL,
   created_by INT NULL,
   approved_by INT NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, person_name VARCHAR(120) NULL, qty DECIMAL(18,3) NULL, notes TEXT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, person_name VARCHAR(120) NULL, qty DECIMAL(18,3) NULL, notes TEXT NULL, metadata TEXT NULL,
   CONSTRAINT fk_exp_cat FOREIGN KEY (category_id) REFERENCES expense_categories(id),
   CONSTRAINT fk_exp_acc FOREIGN KEY (account_id) REFERENCES cash_bank_accounts(id) ON DELETE SET NULL
 );
@@ -780,6 +844,22 @@ CREATE TABLE payroll_deductions (
   amount DECIMAL(18,2) NOT NULL
 );
 
+CREATE TABLE payroll_extra_payments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  payroll_id INT NOT NULL,
+  category VARCHAR(20) NOT NULL,   -- bonus|overtime|incentive|allowance|other
+  amount DECIMAL(18,2) NOT NULL,
+  description VARCHAR(255) NULL,
+  date DATE NOT NULL,
+  account_id INT NOT NULL,
+  status VARCHAR(12) NOT NULL DEFAULT 'pending',
+  journal_entry_id INT NULL,
+  requested_by INT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_ep_payroll FOREIGN KEY (payroll_id) REFERENCES payroll(id) ON DELETE CASCADE,
+  CONSTRAINT fk_ep_acc FOREIGN KEY (account_id) REFERENCES cash_bank_accounts(id)
+);
+
 CREATE TABLE payroll_payments (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   payroll_id INT NOT NULL,
@@ -794,6 +874,153 @@ CREATE TABLE payroll_payments (
   CONSTRAINT fk_pp_payroll FOREIGN KEY (payroll_id) REFERENCES payroll(id) ON DELETE CASCADE,
   CONSTRAINT fk_pp_acc FOREIGN KEY (account_id) REFERENCES cash_bank_accounts(id)
 );
+
+-- ==========================================================
+-- Opening Balances & Previous Records Tables
+-- ==========================================================
+
+CREATE TABLE raw_material_opening_stocks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  material_id INT NOT NULL,
+  opening_quantity DECIMAL(18,3) NOT NULL DEFAULT 0,
+  unit VARCHAR(20) NOT NULL DEFAULT 'KG',   -- KG|TON
+  unit_cost DECIMAL(18,2) NOT NULL DEFAULT 0,
+  total_value DECIMAL(18,2) NOT NULL DEFAULT 0,
+  warehouse_id INT NULL,
+  opening_date DATE NOT NULL,
+  remarks VARCHAR(255) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_rm_o_ware FOREIGN KEY (warehouse_id) REFERENCES warehouses(id) ON DELETE SET NULL,
+  CONSTRAINT fk_rm_o_matl FOREIGN KEY (material_id) REFERENCES products(id) ON DELETE CASCADE
+);
+
+CREATE TABLE finished_goods_opening_stocks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  product_id INT NOT NULL,
+  opening_bundles DECIMAL(18,3) NOT NULL DEFAULT 0,
+  opening_packets DECIMAL(18,3) NOT NULL DEFAULT 0,
+  cost_per_bundle DECIMAL(18,2) NOT NULL DEFAULT 0,
+  total_stock_value DECIMAL(18,2) NOT NULL DEFAULT 0,
+  warehouse_id INT NULL,
+  opening_date DATE NOT NULL,
+  remarks VARCHAR(255) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_fg_o_ware FOREIGN KEY (warehouse_id) REFERENCES warehouses(id) ON DELETE SET NULL,
+  CONSTRAINT fk_fg_o_prod FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE
+);
+
+CREATE TABLE cash_bank_opening_balances (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  account_id INT NOT NULL,
+  opening_balance DECIMAL(18,2) NOT NULL DEFAULT 0,
+  balance_type VARCHAR(20) NOT NULL,   -- cash|bank|owner-held|other
+  opening_date DATE NOT NULL,
+  remarks VARCHAR(255) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_cb_o_acc FOREIGN KEY (account_id) REFERENCES cash_bank_accounts(id) ON DELETE CASCADE
+);
+
+CREATE TABLE salesman_opening_accounts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  salesman_id INT NOT NULL,
+  opening_stock_issued DECIMAL(18,3) NOT NULL DEFAULT 0,
+  stock_currently_held DECIMAL(18,3) NOT NULL DEFAULT 0,
+  stock_already_sold DECIMAL(18,3) NOT NULL DEFAULT 0,
+  previous_sales_amount DECIMAL(18,2) NOT NULL DEFAULT 0,
+  cash_received DECIMAL(18,2) NOT NULL DEFAULT 0,
+  bank_received DECIMAL(18,2) NOT NULL DEFAULT 0,
+  previous_outstanding_receivable DECIMAL(18,2) NOT NULL DEFAULT 0,
+  good_returns DECIMAL(18,3) NOT NULL DEFAULT 0,
+  damaged_returns DECIMAL(18,3) NOT NULL DEFAULT 0,
+  previous_expenses DECIMAL(18,2) NOT NULL DEFAULT 0,
+  other_adjustments DECIMAL(18,2) NOT NULL DEFAULT 0,
+  final_outstanding_balance DECIMAL(18,2) NOT NULL DEFAULT 0,
+  opening_date DATE NOT NULL,
+  remarks VARCHAR(255) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_sm_o_sman FOREIGN KEY (salesman_id) REFERENCES salesmen(id) ON DELETE CASCADE
+);
+
+CREATE TABLE supplier_opening_balances (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  supplier_id INT NOT NULL,
+  previous_purchase_balance DECIMAL(18,2) NOT NULL DEFAULT 0,
+  total_previous_payments DECIMAL(18,2) NOT NULL DEFAULT 0,
+  outstanding_payable DECIMAL(18,2) NOT NULL DEFAULT 0,
+  advance_paid DECIMAL(18,2) NOT NULL DEFAULT 0,
+  opening_date DATE NOT NULL,
+  description VARCHAR(255) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_sup_o_sup FOREIGN KEY (supplier_id) REFERENCES suppliers(id) ON DELETE CASCADE
+);
+
+CREATE TABLE employee_opening_balances (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  employee_id INT NOT NULL,
+  previous_advance DECIMAL(18,2) NOT NULL DEFAULT 0,
+  advance_already_recovered DECIMAL(18,2) NOT NULL DEFAULT 0,
+  outstanding_advance DECIMAL(18,2) NOT NULL DEFAULT 0,
+  previous_unpaid_salary DECIMAL(18,2) NOT NULL DEFAULT 0,
+  other_outstanding_amounts DECIMAL(18,2) NOT NULL DEFAULT 0,
+  opening_date DATE NOT NULL,
+  remarks VARCHAR(255) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_emp_o_emp FOREIGN KEY (employee_id) REFERENCES employees(id) ON DELETE CASCADE
+);
+
+CREATE TABLE capital_loans_ledger (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  category VARCHAR(20) NOT NULL,   -- owner_capital|owner_drawings|loans_given|loans_taken|asset|bill|other
+  description VARCHAR(255) NOT NULL,
+  amount DECIMAL(18,2) NOT NULL DEFAULT 0,
+  opening_date DATE NOT NULL,
+  is_asset TINYINT(1) NOT NULL DEFAULT 0,
+  is_liability TINYINT(1) NOT NULL DEFAULT 0,
+  related_entity VARCHAR(100) NULL, -- supplier|employee|vendor name etc
+  opening_date_full DATE NOT NULL,
+  remarks VARCHAR(255) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE previous_expenses (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  category VARCHAR(50) NOT NULL,   -- expense category name
+  financial_year VARCHAR(9) NOT NULL, -- YYYY-YY or YYYY
+  expense_date DATE NOT NULL,
+  amount DECIMAL(18,2) NOT NULL DEFAULT 0,
+  description VARCHAR(255) NULL,
+  payment_source VARCHAR(20) NOT NULL,   -- cash|bank|none
+  journal_posted TINYINT(1) NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE opening_balance_summary (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  opening_date DATE NOT NULL,
+  raw_material_value DECIMAL(18,2) NOT NULL DEFAULT 0,
+  finished_goods_value DECIMAL(18,2) NOT NULL DEFAULT 0,
+  total_cash DECIMAL(18,2) NOT NULL DEFAULT 0,
+  total_bank_balance DECIMAL(18,2) NOT NULL DEFAULT 0,
+  owner_held_company_funds DECIMAL(18,2) NOT NULL DEFAULT 0,
+  total_salesman_stock_value DECIMAL(18,2) NOT NULL DEFAULT 0,
+  total_salesman_receivables DECIMAL(18,2) NOT NULL DEFAULT 0,
+  total_supplier_payables DECIMAL(18,2) NOT NULL DEFAULT 0,
+  total_employee_advances DECIMAL(18,2) NOT NULL DEFAULT 0,
+  total_unpaid_salaries DECIMAL(18,2) NOT NULL DEFAULT 0,
+  total_loans_receivable DECIMAL(18,2) NOT NULL DEFAULT 0,
+  total_loans_payable DECIMAL(18,2) NOT NULL DEFAULT 0,
+  total_assets DECIMAL(18,2) NOT NULL DEFAULT 0,
+  total_liabilities DECIMAL(18,2) NOT NULL DEFAULT 0,
+  opening_capital_equity DECIMAL(18,2) NOT NULL DEFAULT 0,
+  reconciled TINYINT(1) NOT NULL DEFAULT 0,
+  difference DECIMAL(18,2) NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NULL
+);
+
+-- ==========================================================
+-- End Opening Balances Tables
+-- ==========================================================
 
 CREATE TABLE permissions (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -908,7 +1135,6 @@ CREATE TABLE products (
   sale_price DECIMAL(18,2) NOT NULL DEFAULT 0,
   issue_rate DECIMAL(18,2) NOT NULL DEFAULT 0,
   min_price DECIMAL(18,2) NOT NULL DEFAULT 0,
-  tax_rate DECIMAL(6,2) NOT NULL DEFAULT 0,
   reorder_level DECIMAL(18,3) NOT NULL DEFAULT 0,
   has_expiry INTEGER NOT NULL DEFAULT 0,
   is_active INTEGER NOT NULL DEFAULT 1,
@@ -945,7 +1171,7 @@ CREATE TABLE purchase_items (
   qty DECIMAL(18,3) NOT NULL,
   unit_cost DECIMAL(18,2) NOT NULL DEFAULT 0,
   discount DECIMAL(18,2) NOT NULL DEFAULT 0,
-  tax_rate DECIMAL(6,2) NOT NULL DEFAULT 0,
+
   tax_amount DECIMAL(18,2) NOT NULL DEFAULT 0,
   line_total DECIMAL(18,2) NOT NULL DEFAULT 0,
   is_bonus TINYINT(1) NOT NULL DEFAULT 0, unit_short VARCHAR(10) NULL, qty_kg DECIMAL(18,3) NULL,
@@ -1049,7 +1275,7 @@ CREATE TABLE sales_invoice_items (
   qty DECIMAL(18,3) NOT NULL,
   unit_price DECIMAL(18,2) NOT NULL DEFAULT 0,
   discount DECIMAL(18,2) NOT NULL DEFAULT 0,
-  tax_rate DECIMAL(6,2) NOT NULL DEFAULT 0,
+
   tax_amount DECIMAL(18,2) NOT NULL DEFAULT 0,
   line_total DECIMAL(18,2) NOT NULL DEFAULT 0,   -- qty*price - discount + tax
   net_before_tax DECIMAL(18,2) NOT NULL DEFAULT 0,
@@ -1079,6 +1305,9 @@ CREATE TABLE sales_invoices (
           bonus_scheme VARCHAR(100) NULL,
           status VARCHAR(10) NOT NULL DEFAULT 'posted',
           journal_entry_id INT NULL,
+          salesman_issue_id INT NULL,
+          paid_amount DECIMAL(18,2) NOT NULL DEFAULT 0,
+          balance_amount DECIMAL(18,2) NOT NULL DEFAULT 0,
           created_by INT NULL,
           created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
           CONSTRAINT fk_si_c FOREIGN KEY (customer_id) REFERENCES customers(id),
@@ -1188,6 +1417,7 @@ CREATE TABLE salesman_documents (
 CREATE TABLE "salesman_expenses" (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           salesman_id INT NOT NULL,
+          salesman_issue_id INT NULL,
           date DATE NOT NULL,
           expense_type VARCHAR(20) NOT NULL,
           amount DECIMAL(18,2) NOT NULL,
@@ -1237,6 +1467,9 @@ CREATE TABLE salesman_issues (
   notes VARCHAR(255) NULL,
   created_by INT NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, bonus_reason VARCHAR(255) NULL, related_issue_id INT NULL,
+  customer_id INT NULL, area VARCHAR(100) NULL, area_id INT NULL,
+  sales_invoice_id INT NULL,
+  payment_status VARCHAR(12) NOT NULL DEFAULT 'unpaid',
   CONSTRAINT fk_si2_sm FOREIGN KEY (salesman_id) REFERENCES salesmen(id),
   CONSTRAINT fk_si2_wh FOREIGN KEY (from_warehouse_id) REFERENCES warehouses(id)
 );
@@ -1263,6 +1496,7 @@ CREATE TABLE salesman_payment_allocations (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         payment_id INT NOT NULL,
         issue_id INT NOT NULL,
+        sales_invoice_id INT NULL,
         salesman_id INT NOT NULL,
         amount DECIMAL(18,2) NOT NULL DEFAULT 0,
         created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -1272,10 +1506,27 @@ CREATE TABLE salesman_payment_allocations (
         CONSTRAINT fk_spa_sm FOREIGN KEY (salesman_id) REFERENCES salesmen(id) ON DELETE CASCADE
     );
 
+CREATE TABLE salesman_return_customer_credits (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  return_id INT NOT NULL UNIQUE,
+  customer_id INT NULL,
+  salesman_id INT NOT NULL,
+  related_issue_id INT NULL,
+  sales_invoice_id INT NULL,
+  date DATE NOT NULL,
+  qty DECIMAL(18,3) NOT NULL DEFAULT 0,
+  rate DECIMAL(18,2) NOT NULL DEFAULT 0,
+  amount DECIMAL(18,2) NOT NULL DEFAULT 0,
+  balance_after DECIMAL(18,2) NOT NULL DEFAULT 0,
+  notes VARCHAR(255) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE TABLE salesman_payments (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   receipt_no VARCHAR(30) NULL UNIQUE,
   salesman_id INT NOT NULL,
+  collected_by_salesman_id INT NULL,
   date DATE NOT NULL,
   total_amount DECIMAL(18,2) NOT NULL,
   cash_amount DECIMAL(18,2) NOT NULL DEFAULT 0,
@@ -1284,6 +1535,7 @@ CREATE TABLE salesman_payments (
   bank_account_id INT NULL,
   bank_reference VARCHAR(60) NULL,
   payment_method VARCHAR(10) NOT NULL DEFAULT 'cash',
+  entry_type VARCHAR(24) NOT NULL DEFAULT 'collection',
   notes VARCHAR(255) NULL,
   received_by INT NULL,
   journal_entry_id INT NULL,
@@ -1460,7 +1712,7 @@ CREATE TABLE stock_movements (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   product_id INT NOT NULL,
   warehouse_id INT NOT NULL,
-  type VARCHAR(30) NOT NULL,  -- opening|purchase|sale|sale_return|issue|receipt|transfer_in|transfer_out|adjustment_in|adjustment_out|production_in|production_consumption|damaged|expired|salesman_issue_out
+  type VARCHAR(30) NOT NULL,  -- opening|purchase|sale|sale_return|issue|receipt|transfer_in|transfer_out|adjustment_in|adjustment_out|production_in|production_consumption|damaged|expired|salesman_issue_out|salesman_recycle
   qty DECIMAL(18,3) NOT NULL,        -- signed: + in / - out
   unit_cost DECIMAL(18,4) NOT NULL DEFAULT 0,
   total_cost DECIMAL(18,2) NOT NULL DEFAULT 0,
@@ -1734,4 +1986,38 @@ CREATE UNIQUE INDEX uq_salesman_settlements_uq_settle ON salesman_settlements (s
 CREATE UNIQUE INDEX uq_smr_doc ON salesman_ledger (doc_type, doc_id);
 
 CREATE UNIQUE INDEX uq_voucher_sequences_uq_seq ON voucher_sequences (fiscal_year_id, voucher_type);
+
+CREATE TABLE IF NOT EXISTS offline_devices (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    device_id VARCHAR(64) NOT NULL UNIQUE,
+    device_name VARCHAR(150) NULL,
+    platform VARCHAR(80) NULL,
+    user_id INT NULL,
+    last_seen_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    last_sync_at DATETIME NULL,
+    is_active INTEGER NOT NULL DEFAULT 1,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS offline_sync_entries (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    entry_uuid VARCHAR(64) NOT NULL UNIQUE,
+    device_id VARCHAR(64) NULL,
+    user_id INT NULL,
+    entry_type VARCHAR(50) NOT NULL,
+    title VARCHAR(150) NULL,
+    action_url VARCHAR(255) NULL,
+    payload TEXT NOT NULL,
+    geo_lat DECIMAL(11,8) NULL,
+    geo_lng DECIMAL(11,8) NULL,
+    geo_accuracy DECIMAL(10,2) NULL,
+    geo_address VARCHAR(255) NULL,
+    offline_created_at DATETIME NOT NULL,
+    synced_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    status VARCHAR(20) NOT NULL DEFAULT 'synced',
+    result_ref VARCHAR(100) NULL,
+    conflict_reason TEXT NULL,
+    notes TEXT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 

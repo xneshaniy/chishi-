@@ -1,0 +1,111 @@
+-- ================================================================
+-- Chishti Tobacco Company — Clean Old / Test Data Reset (MySQL)
+-- Run in Hostinger phpMyAdmin -> SQL tab to start with fresh REAL data.
+-- Preserves: users, roles, permissions, settings, units, accounts,
+--            cash_bank_accounts (balances reset to 0), warehouses (ID 1 & 2).
+-- ================================================================
+
+SET FOREIGN_KEY_CHECKS = 0;
+
+TRUNCATE TABLE approval_requests;
+TRUNCATE TABLE areas;
+TRUNCATE TABLE attachments;
+TRUNCATE TABLE attendance;
+TRUNCATE TABLE staff_attendance;
+TRUNCATE TABLE staff_attendance_audit;
+TRUNCATE TABLE staff_leaves;
+TRUNCATE TABLE audit_logs;
+TRUNCATE TABLE bank_transfers;
+TRUNCATE TABLE bills_of_materials;
+TRUNCATE TABLE bom_lines;
+TRUNCATE TABLE bonuses;
+TRUNCATE TABLE cheques;
+TRUNCATE TABLE claim_goods;
+TRUNCATE TABLE claim_goods_items;
+TRUNCATE TABLE claim_goods_payments;
+TRUNCATE TABLE claims;
+TRUNCATE TABLE company_expenses;
+TRUNCATE TABLE customers;
+TRUNCATE TABLE daily_production;
+TRUNCATE TABLE daily_production_items;
+TRUNCATE TABLE daily_production_rm_items;
+TRUNCATE TABLE employee_advances;
+TRUNCATE TABLE employee_bonuses;
+TRUNCATE TABLE employee_deductions;
+TRUNCATE TABLE employee_documents;
+TRUNCATE TABLE employee_loans;
+TRUNCATE TABLE employees;
+TRUNCATE TABLE expenses;
+TRUNCATE TABLE factory_issue_items;
+TRUNCATE TABLE factory_issues;
+TRUNCATE TABLE gifts;
+TRUNCATE TABLE grinding_records;
+TRUNCATE TABLE grinding_returns;
+TRUNCATE TABLE grinding_sends;
+TRUNCATE TABLE idempotency_keys;
+TRUNCATE TABLE journal_entries;
+TRUNCATE TABLE journal_lines;
+TRUNCATE TABLE loan_installments;
+TRUNCATE TABLE login_attempts;
+TRUNCATE TABLE login_history;
+TRUNCATE TABLE maintenance_assets;
+TRUNCATE TABLE maintenance_parts;
+TRUNCATE TABLE maintenance_records;
+TRUNCATE TABLE notifications;
+TRUNCATE TABLE offline_devices;
+TRUNCATE TABLE offline_sync_entries;
+TRUNCATE TABLE other_income;
+TRUNCATE TABLE payments;
+TRUNCATE TABLE payroll;
+TRUNCATE TABLE payroll_deductions;
+TRUNCATE TABLE payroll_payments;
+TRUNCATE TABLE personal_loan_repayments;
+TRUNCATE TABLE personal_loans;
+TRUNCATE TABLE product_categories;
+TRUNCATE TABLE product_packaging;
+TRUNCATE TABLE production_inputs;
+TRUNCATE TABLE production_orders;
+TRUNCATE TABLE products;
+TRUNCATE TABLE purchase_invoices;
+TRUNCATE TABLE purchase_items;
+TRUNCATE TABLE purchase_order_items;
+TRUNCATE TABLE purchase_orders;
+TRUNCATE TABLE receipts;
+TRUNCATE TABLE rm_daily_usage;
+TRUNCATE TABLE salary_changes;
+TRUNCATE TABLE sales_invoice_items;
+TRUNCATE TABLE sales_invoices;
+TRUNCATE TABLE sales_order_items;
+TRUNCATE TABLE sales_orders;
+TRUNCATE TABLE sales_return_items;
+TRUNCATE TABLE sales_returns;
+TRUNCATE TABLE salesman_collections;
+TRUNCATE TABLE salesman_customers;
+TRUNCATE TABLE salesman_documents;
+TRUNCATE TABLE salesman_expenses;
+TRUNCATE TABLE salesman_issue_items;
+TRUNCATE TABLE salesman_issues;
+TRUNCATE TABLE salesman_ledger;
+TRUNCATE TABLE salesman_payment_allocations;
+TRUNCATE TABLE salesman_payments;
+TRUNCATE TABLE salesman_salary_advances;
+TRUNCATE TABLE salesman_salary_payments;
+TRUNCATE TABLE salesman_settlements;
+TRUNCATE TABLE salesmen;
+TRUNCATE TABLE stock_adjustment_items;
+TRUNCATE TABLE stock_adjustments;
+TRUNCATE TABLE stock_balances;
+TRUNCATE TABLE stock_cost_layers;
+TRUNCATE TABLE stock_movements;
+TRUNCATE TABLE supplier_products;
+TRUNCATE TABLE suppliers;
+TRUNCATE TABLE vehicle_fuel_logs;
+TRUNCATE TABLE vehicle_maintenance;
+TRUNCATE TABLE vehicles;
+TRUNCATE TABLE voucher_sequences;
+
+DELETE FROM warehouses WHERE id > 2 OR type = 'salesman';
+ALTER TABLE warehouses AUTO_INCREMENT = 3;
+UPDATE cash_bank_accounts SET opening_balance = 0;
+
+SET FOREIGN_KEY_CHECKS = 1;

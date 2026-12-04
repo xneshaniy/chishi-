@@ -1,0 +1,1269 @@
+<!DOCTYPE html>
+<html lang="ur" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#0e5a34">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="CTC (Pvt) Ltd">
+<title>موبائل آف لائن ورک اسپیس - Chishti Tobacco Company</title>
+<link rel="icon" href="assets/img/ctc-logo.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="assets/css/app.css">
+<style>
+  :root {
+    --brand-dark: #0a4326;
+    --brand-green: #0e5a34;
+    --brand-light: #e8f5e9;
+    --gold: #f59e0b;
+    --gold-soft: #fef3c7;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    background-color: #f1f5f3;
+    font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+    color: #1e293b;
+    margin: 0;
+    padding: 0;
+    padding-bottom: 70px;
+    min-height: 100vh;
+  }
+
+  /* Mobile Top App Header */
+  .app-header {
+    background: linear-gradient(135deg, var(--brand-dark) 0%, var(--brand-green) 100%);
+    color: #fff;
+    padding: 12px 16px;
+    position: sticky;
+    top: 0;
+    z-index: 1000;
+    box-shadow: 0 4px 15px rgba(0,0,0,0.15);
+  }
+  .header-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .header-brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .header-brand img {
+    width: 36px;
+    height: 36px;
+    border-radius: 8px;
+    background: #fff;
+    padding: 3px;
+    border: 1px solid #f3d878;
+  }
+  .header-title {
+    font-size: 15px;
+    font-weight: bold;
+    color: #f8e08a;
+    line-height: 1.2;
+  }
+  .header-sub {
+    font-size: 11px;
+    color: #d1ded5;
+  }
+  .header-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .net-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 20px;
+    font-size: 11px;
+    font-weight: bold;
+    background: rgba(255,255,255,0.15);
+    border: 1px solid rgba(255,255,255,0.25);
+  }
+  .net-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #ef4444;
+  }
+  .net-dot.online { background: #10b981; }
+
+  .sync-btn {
+    background: #f8e08a;
+    color: #3a2c05;
+    border: none;
+    padding: 6px 12px;
+    border-radius: 20px;
+    font-size: 11px;
+    font-weight: bold;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  /* Navigation Bar */
+  .bottom-nav {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    background: #ffffff;
+    border-top: 1px solid #e2e8f0;
+    display: flex;
+    justify-content: space-around;
+    padding: 6px 4px 8px;
+    z-index: 1000;
+    box-shadow: 0 -4px 15px rgba(0,0,0,0.06);
+  }
+  .nav-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    background: none;
+    border: none;
+    color: #64748b;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    flex: 1;
+    padding: 4px 0;
+  }
+  .nav-item .icon { font-size: 19px; }
+  .nav-item.active {
+    color: var(--brand-green);
+    font-weight: bold;
+  }
+
+  /* Screens Container */
+  .screen-wrap {
+    padding: 14px;
+    max-width: 600px;
+    margin: 0 auto;
+  }
+  .screen { display: none; }
+  .screen.active { display: block; animation: fadeIn 0.2s ease; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+
+  /* Cards & Forms */
+  .app-card {
+    background: #ffffff;
+    border-radius: 14px;
+    padding: 16px;
+    margin-bottom: 14px;
+    border: 1px solid #e2e8f0;
+    box-shadow: 0 3px 10px rgba(0,0,0,0.03);
+  }
+  .card-title {
+    font-size: 15px;
+    font-weight: bold;
+    color: var(--brand-green);
+    margin: 0 0 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  /* Inputs & Grids */
+  .form-group { margin-bottom: 12px; }
+  .form-group label {
+    display: block;
+    font-size: 12px;
+    font-weight: 600;
+    color: #334155;
+    margin-bottom: 4px;
+  }
+  .form-control {
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    font-size: 14px;
+    color: #0f172a;
+    background: #ffffff;
+  }
+  .form-control:focus {
+    border-color: var(--brand-green);
+    outline: none;
+    box-shadow: 0 0 0 2px rgba(14,90,52,0.15);
+  }
+
+  /* Line Item in Invoice */
+  .invoice-item-row {
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    padding: 10px;
+    margin-bottom: 10px;
+    position: relative;
+  }
+  .item-remove-btn {
+    position: absolute;
+    top: 6px;
+    left: 8px;
+    background: none;
+    border: none;
+    color: #ef4444;
+    font-size: 18px;
+    cursor: pointer;
+    padding: 2px 6px;
+  }
+
+  .btn-submit {
+    width: 100%;
+    padding: 12px;
+    background: var(--brand-green);
+    color: #ffffff;
+    border: none;
+    border-radius: 10px;
+    font-size: 15px;
+    font-weight: bold;
+    cursor: pointer;
+    box-shadow: 0 4px 12px rgba(14,90,52,0.25);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+  }
+  .btn-submit:active { transform: scale(0.98); }
+
+  /* Thermal Receipt / Voucher Modal */
+  .receipt-modal {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.65);
+    z-index: 2000;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+  }
+  .receipt-paper {
+    background: #ffffff;
+    max-width: 380px;
+    width: 100%;
+    border-radius: 12px;
+    padding: 20px;
+    font-family: monospace;
+    font-size: 13px;
+    box-shadow: 0 20px 40px rgba(0,0,0,0.3);
+    max-height: 90vh;
+    overflow-y: auto;
+  }
+  .receipt-header {
+    text-align: center;
+    border-bottom: 1px dashed #94a3b8;
+    padding-bottom: 10px;
+    margin-bottom: 10px;
+  }
+  .receipt-row {
+    display: flex;
+    justify-content: space-between;
+    margin-bottom: 5px;
+  }
+  .receipt-total {
+    border-top: 1px dashed #94a3b8;
+    border-bottom: 1px dashed #94a3b8;
+    padding: 8px 0;
+    margin: 8px 0;
+    font-weight: bold;
+    font-size: 15px;
+    display: flex;
+    justify-content: space-between;
+  }
+
+  /* Quick Summary Tiles */
+  .stat-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .stat-tile {
+    background: #ffffff;
+    border-radius: 12px;
+    padding: 12px;
+    border: 1px solid #e2e8f0;
+    text-align: center;
+  }
+  .stat-val {
+    font-size: 18px;
+    font-weight: bold;
+    color: var(--brand-green);
+    margin-top: 4px;
+  }
+  .stat-lbl {
+    font-size: 11px;
+    color: #64748b;
+  }
+</style>
+</head>
+<body>
+
+<!-- Mobile Header -->
+<header class="app-header">
+  <div class="header-top">
+    <div class="header-brand">
+      <img src="assets/img/icon-192.png" alt="CTC">
+      <div>
+        <div class="header-title">Chishti Tobacco Co.</div>
+        <div class="header-sub">Private Limited Company</div>
+      </div>
+    </div>
+    <div class="header-actions">
+      <div class="net-badge">
+        <span class="net-dot" id="header-net-dot"></span>
+        <span id="header-net-text">آف لائن</span>
+      </div>
+      <button class="sync-btn" onclick="OfflineApp.syncNow()" id="header-sync-btn">
+        🔄 <span id="sync-count-txt">0</span>
+      </button>
+    </div>
+  </div>
+</header>
+
+<!-- Main Workspace Screens -->
+<main class="screen-wrap">
+
+  <!-- 1. DASHBOARD SCREEN -->
+  <section id="screen-dashboard" class="screen active">
+    <div class="stat-grid">
+      <div class="stat-tile">
+        <div class="stat-lbl">🛒 آج کی سیل (Sales)</div>
+        <div class="stat-val" id="stat-sales">Rs 0</div>
+      </div>
+      <div class="stat-tile">
+        <div class="stat-lbl">💵 آج کی وصولی (Recovery)</div>
+        <div class="stat-val" id="stat-collections">Rs 0</div>
+      </div>
+      <div class="stat-tile">
+        <div class="stat-lbl">🧾 آج کا خرچہ (Expenses)</div>
+        <div class="stat-val" id="stat-expenses">Rs 0</div>
+      </div>
+      <div class="stat-tile">
+        <div class="stat-lbl">⏳ زیرِ التوا سنک (Pending)</div>
+        <div class="stat-val" style="color:#d97706;" id="stat-pending">0</div>
+      </div>
+    </div>
+
+    <div class="app-card">
+      <div class="card-title">
+        <span>⚡ فوری آف لائن اینٹریز</span>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:10px;">
+        <button class="btn-submit" style="background:#0e5a34;font-size:13px;padding:12px;" onclick="OfflineApp.navTo('sale')">🛒 نئی سیلز انوائس</button>
+        <button class="btn-submit" style="background:#0284c7;font-size:13px;padding:12px;" onclick="OfflineApp.navTo('recovery')">💵 کیش وصولی</button>
+        <button class="btn-submit" style="background:#ea580c;font-size:13px;padding:12px;" onclick="OfflineApp.navTo('expense')">🧾 فیلڈ خرچہ</button>
+        <button class="btn-submit" style="background:#4f46e5;font-size:13px;padding:12px;" onclick="OfflineApp.navTo('visit')">📍 حاضری / وزٹ</button>
+      </div>
+    </div>
+
+    <div class="app-card">
+      <div class="card-title">
+        <span>📜 آج کا کھاتہ و آف لائن ریکارڈز</span>
+        <button onclick="OfflineApp.renderHistory()" style="background:none;border:none;color:#0e5a34;font-weight:bold;cursor:pointer;font-size:12px;">ریفریش</button>
+      </div>
+      <div id="dashboard-recent-list">
+        <div style="text-align:center;color:#64748b;padding:16px;">آج کا کوئی اندراج ریکارڈ نہیں ہوا۔</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2. FULL SALES INVOICE SCREEN -->
+  <section id="screen-sale" class="screen">
+    <div class="app-card">
+      <div class="card-title">
+        <span>🛒 نئی سیلز انوائس (بل بنائیں)</span>
+        <span class="badge" style="background:#e0f2fe;color:#0369a1;font-size:11px;">آف لائن موڈ</span>
+      </div>
+
+      <form onsubmit="OfflineApp.submitInvoice(event)">
+        <div class="form-group">
+          <label>گاہک / دکان دار منتخب کریں *</label>
+          <select class="form-control" id="inv-customer" required>
+            <option value="">-- گاہک منتخب کریں یا کیش کاؤنٹر --</option>
+          </select>
+        </div>
+
+        <div style="display:flex;gap:10px;">
+          <div class="form-group" style="flex:1;">
+            <label>تاریخ *</label>
+            <input type="date" class="form-control" id="inv-date" required>
+          </div>
+          <div class="form-group" style="flex:1;">
+            <label>ادائیگی کی قسم</label>
+            <select class="form-control" id="inv-payment-type">
+              <option value="cash">کیش (نقد)</option>
+              <option value="credit">ادھار (کھاتہ)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label>سیلزمین</label>
+          <select class="form-control" id="inv-salesman">
+            <option value="">-- سیلزمین منتخب کریں --</option>
+          </select>
+        </div>
+
+        <!-- Product Line Items Container -->
+        <div style="margin:14px 0 6px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+            <strong style="font-size:13px;color:#0e5a34;">آئٹمز لسٹ (پراڈکٹس):</strong>
+            <button type="button" onclick="OfflineApp.addInvoiceLine()" style="background:#e8f5e9;color:#0e5a34;border:1px solid #a7f3d0;padding:4px 10px;border-radius:6px;font-size:12px;font-weight:bold;cursor:pointer;">
+              ➕ مزید آئٹم شامل کریں
+            </button>
+          </div>
+          <div id="invoice-items-wrap"></div>
+        </div>
+
+        <!-- Bill Totals Summary -->
+        <div style="background:#f8fafc;border:1px dashed #cbd5e1;border-radius:10px;padding:12px;margin:12px 0;">
+          <div style="display:flex;justify-content:space-between;margin-bottom:6px;font-size:13px;">
+            <span>سب ٹوٹل (Subtotal):</span>
+            <strong id="inv-subtotal-txt">Rs 0.00</strong>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-size:13px;">
+            <span>مجموعی ڈسکاؤنٹ:</span>
+            <input type="number" step="0.01" value="0" class="form-control" id="inv-discount" style="width:100px;padding:4px 8px;height:auto;" oninput="OfflineApp.calcInvoiceGrandTotal()">
+          </div>
+          <div style="display:flex;justify-content:space-between;font-size:16px;font-weight:bold;color:#0e5a34;border-top:1px solid #cbd5e1;padding-top:8px;">
+            <span>کل قابلِ ادائیگی بل:</span>
+            <span id="inv-grandtotal-txt">Rs 0.00</span>
+          </div>
+        </div>
+
+        <button type="submit" class="btn-submit">
+          <span>💾</span> محفوظ کریں اور رسید دیکھیں
+        </button>
+      </form>
+    </div>
+  </section>
+
+  <!-- 3. RECOVERY / PAYMENT COLLECTION SCREEN -->
+  <section id="screen-recovery" class="screen">
+    <div class="app-card">
+      <div class="card-title">
+        <span>💵 کیش وصولی / ریکوری</span>
+        <span class="badge" style="background:#dcfce7;color:#15803d;font-size:11px;">آف لائن کیش</span>
+      </div>
+
+      <form onsubmit="OfflineApp.submitRecovery(event)">
+        <div class="form-group">
+          <label>کسٹمر / دکان دار *</label>
+          <select class="form-control" id="rec-customer" required>
+            <option value="">-- گاہک منتخب کریں --</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>وصول شدہ رقم (روپے) *</label>
+          <input type="number" step="0.01" class="form-control" id="rec-amount" placeholder="0.00" required style="font-size:18px;font-weight:bold;color:#0e5a34;">
+        </div>
+        <div style="display:flex;gap:10px;">
+          <div class="form-group" style="flex:1;">
+            <label>تاریخ *</label>
+            <input type="date" class="form-control" id="rec-date" required>
+          </div>
+          <div class="form-group" style="flex:1;">
+            <label>رسید / حوالہ نمبر</label>
+            <input type="text" class="form-control" id="rec-ref" placeholder="Receipt #">
+          </div>
+        </div>
+        <div class="form-group">
+          <label>سیلزمین</label>
+          <select class="form-control" id="rec-salesman">
+            <option value="">-- سیلزمین منتخب کریں --</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>تفصیل / ریمارکس</label>
+          <textarea class="form-control" id="rec-notes" rows="2" placeholder="کوئی خاص نوٹ..."></textarea>
+        </div>
+        <button type="submit" class="btn-submit">
+          <span>💾</span> وصولی محفوظ کریں اور رسید پرنٹ کریں
+        </button>
+      </form>
+    </div>
+  </section>
+
+  <!-- 4. FIELD EXPENSES SCREEN -->
+  <section id="screen-expense" class="screen">
+    <div class="app-card">
+      <div class="card-title">
+        <span>🧾 روزمرہ فیلڈ خرچہ</span>
+      </div>
+
+      <form onsubmit="OfflineApp.submitExpense(event)">
+        <div class="form-group">
+          <label>خرچے کی مد / کیٹیگری *</label>
+          <select class="form-control" id="exp-category" required>
+            <option value="Fuel / Petrol">پٹرول / ڈیزل (Fuel)</option>
+            <option value="Vehicle Maintenance">گاڑی کا کام / مرمت</option>
+            <option value="Food / Tea">کھانا / چائے (Meals/Tea)</option>
+            <option value="Toll / Transport">ٹول ٹیکس / کرایہ</option>
+            <option value="Other">دیگر متفرق خرچہ</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>خرچے کی رقم (روپے) *</label>
+          <input type="number" step="0.01" class="form-control" id="exp-amount" placeholder="0.00" required style="font-size:18px;font-weight:bold;color:#b91c1c;">
+        </div>
+        <div class="form-group">
+          <label>تاریخ *</label>
+          <input type="date" class="form-control" id="exp-date" required>
+        </div>
+        <div class="form-group">
+          <label>تفصیل / گاڑی نمبر / بل حوالہ</label>
+          <textarea class="form-control" id="exp-notes" rows="2" placeholder="خرچے کی مکمل تفصیل..."></textarea>
+        </div>
+        <button type="submit" class="btn-submit" style="background:#ea580c;">
+          <span>💾</span> خرچہ درج کریں
+        </button>
+      </form>
+    </div>
+  </section>
+
+  <!-- 5. ATTENDANCE & VISITS SCREEN -->
+  <section id="screen-visit" class="screen">
+    <div class="app-card">
+      <div class="card-title">
+        <span>📍 حاضری اور دکان کا دورہ</span>
+      </div>
+
+      <form onsubmit="OfflineApp.submitVisit(event)">
+        <div class="form-group">
+          <label>ملازم / سیلزمین *</label>
+          <select class="form-control" id="vis-salesman" required>
+            <option value="">-- نام منتخب کریں --</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>مارکیٹ / وزٹ کی گئی دکان کا نام *</label>
+          <input type="text" class="form-control" id="vis-location" placeholder="دکان دار کا نام یا مارکیٹ" required>
+        </div>
+        <div class="form-group">
+          <label>مقصدِ دورہ (Purpose)</label>
+          <select class="form-control" id="vis-purpose">
+            <option value="Order Booking">آرڈر بکنگ (Order Booking)</option>
+            <option value="Cash Recovery">کیش وصولی (Recovery)</option>
+            <option value="Shop Visit">روٹین وزٹ (Routine Visit)</option>
+            <option value="Daily Attendance">روزانہ کی حاضری (Attendance)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>ریمارکس / نتائج</label>
+          <textarea class="form-control" id="vis-notes" rows="2" placeholder="آج کی کارکردگی یا آؤٹ پٹ..."></textarea>
+        </div>
+        <button type="submit" class="btn-submit" style="background:#4f46e5;">
+          <span>📍</span> حاضری و وزٹ محفوظ کریں
+        </button>
+      </form>
+    </div>
+  </section>
+
+  <!-- 6. NEW CUSTOMER SCREEN -->
+  <section id="screen-customer" class="screen">
+    <div class="app-card">
+      <div class="card-title">
+        <span>👥 نیا گاہک / دکان رجسٹر کریں</span>
+      </div>
+
+      <form onsubmit="OfflineApp.submitCustomer(event)">
+        <div class="form-group">
+          <label>دکان کا نام *</label>
+          <input type="text" class="form-control" id="cust-name" placeholder="دکان کا نام" required>
+        </div>
+        <div class="form-group">
+          <label>رابطہ نمبر (موبائل / فون) *</label>
+          <input type="tel" class="form-control" id="cust-phone" placeholder="0300-1234567" required>
+        </div>
+        <div class="form-group">
+          <label>پتہ / مارکیٹ / علاقہ</label>
+          <textarea class="form-control" id="cust-address" rows="2" placeholder="گلی، بازار یا شہر..."></textarea>
+        </div>
+        <button type="submit" class="btn-submit" style="background:#0891b2;">
+          <span>👥</span> گاہک شامل کریں
+        </button>
+      </form>
+    </div>
+  </section>
+
+  <!-- 7. PRODUCTS & RATES SCREEN -->
+  <section id="screen-rates" class="screen">
+    <div class="app-card">
+      <div class="card-title">
+        <span>📦 پراڈکٹس اور ریٹ لسٹ</span>
+      </div>
+      <input type="text" class="form-control" id="rate-search" placeholder="پراڈکٹ یا SKU تلاش کریں..." oninput="OfflineApp.filterRates(this.value)" style="margin-bottom:12px;">
+      <div id="rate-list-wrap"></div>
+    </div>
+  </section>
+
+</main>
+
+<!-- Bottom App Navigation Tabs -->
+<nav class="bottom-nav">
+  <button class="nav-item active" onclick="OfflineApp.navTo('dashboard')">
+    <span class="icon">🏠</span>
+    <span>ڈیش بورڈ</span>
+  </button>
+  <button class="nav-item" onclick="OfflineApp.navTo('sale')">
+    <span class="icon">🛒</span>
+    <span>نئی سیل</span>
+  </button>
+  <button class="nav-item" onclick="OfflineApp.navTo('recovery')">
+    <span class="icon">💵</span>
+    <span>وصولی</span>
+  </button>
+  <button class="nav-item" onclick="OfflineApp.navTo('expense')">
+    <span class="icon">🧾</span>
+    <span>خرچہ</span>
+  </button>
+  <button class="nav-item" onclick="OfflineApp.navTo('visit')">
+    <span class="icon">📍</span>
+    <span>حاضری</span>
+  </button>
+  <button class="nav-item" onclick="OfflineApp.navTo('customer')">
+    <span class="icon">👥</span>
+    <span>گاہک</span>
+  </button>
+  <button class="nav-item" onclick="OfflineApp.navTo('rates')">
+    <span class="icon">📦</span>
+    <span>ریٹ لسٹ</span>
+  </button>
+</nav>
+
+<!-- Thermal Slip / Receipt Modal -->
+<div id="receipt-modal" class="receipt-modal">
+  <div class="receipt-paper">
+    <div class="receipt-header">
+      <strong style="font-size:16px;">CHISHTI TOBACCO COMPANY</strong><br>
+      <small>Private Limited Company</small><br>
+      <div id="rec-slip-title" style="margin-top:6px;font-weight:bold;color:#0e5a34;">سیلز انوائس رسید</div>
+      <div id="rec-slip-no" style="font-size:11px;color:#64748b;">INV-OFF-261125-001</div>
+      <div id="rec-slip-date" style="font-size:11px;color:#64748b;">25 Nov 2026, 08:30 PM</div>
+    </div>
+    <div id="rec-slip-body" style="margin-bottom:10px;"></div>
+    <div id="rec-slip-totals"></div>
+    <div style="text-align:center;margin-top:14px;border-top:1px dashed #cbd5e1;padding-top:10px;font-size:11px;color:#64748b;">
+      شکریہ! آپ کے کاروبار کا اعتماد ہمارا اثاثہ ہے۔<br>
+      <small>* آف لائن رسید - انٹرنیٹ آنے پر لوکیشن سمیت سرور پر تصدیق ہو جائے گی *</small>
+    </div>
+    <div style="display:flex;gap:8px;margin-top:16px;" class="no-print">
+      <button onclick="window.print()" style="flex:1;padding:8px;background:#0e5a34;color:#fff;border:none;border-radius:6px;font-weight:bold;cursor:pointer;">🖨️ پرنٹ</button>
+      <button onclick="OfflineApp.closeReceipt()" style="flex:1;padding:8px;background:#e2e8f0;border:none;border-radius:6px;font-weight:bold;cursor:pointer;">بند کریں</button>
+    </div>
+  </div>
+</div>
+
+<script src="assets/js/offline-sync.js"></script>
+<script>
+/**
+ * Standalone Offline Mobile App Workspace
+ * Full functionality for Sales, Recoveries, Expenses, Visits, Customers & Rates
+ */
+var OfflineApp = (function() {
+  var masterData = {
+    products: [],
+    customers: [],
+    salesmen: [],
+    expense_categories: [],
+    warehouses: []
+  };
+
+  function init() {
+    // Set default dates
+    var todayStr = new Date().toISOString().split('T')[0];
+    ['inv-date', 'rec-date', 'exp-date'].forEach(function(id) {
+      var el = document.getElementById(id);
+      if (el) el.value = todayStr;
+    });
+
+    // Load master data from IndexedDB / Server
+    loadMasterData();
+
+    // Setup network listeners
+    updateNetStatus();
+    window.addEventListener('online', updateNetStatus);
+    window.addEventListener('offline', updateNetStatus);
+
+    // Initial render
+    renderHistory();
+    updateStats();
+    addInvoiceLine(); // add first product row
+  }
+
+  function updateNetStatus() {
+    var isOnline = navigator.onLine;
+    var dot = document.getElementById('header-net-dot');
+    var txt = document.getElementById('header-net-text');
+    if (dot && txt) {
+      if (isOnline) {
+        dot.classList.add('online');
+        txt.textContent = 'آن لائن';
+      } else {
+        dot.classList.remove('online');
+        txt.textContent = 'آف لائن';
+      }
+    }
+  }
+
+  function loadMasterData() {
+    // Try to read from offline sync helper or fetch from server
+    if (window.OfflineSync && window.OfflineSync.getMasterData) {
+      window.OfflineSync.getMasterData().then(function(data) {
+        if (data && data.products && data.products.length > 0) {
+          masterData = data;
+          populateDropdowns();
+          renderRateList();
+        } else {
+          fetchBootstrap();
+        }
+      });
+    } else {
+      fetchBootstrap();
+    }
+  }
+
+  function fetchBootstrap() {
+    fetch('index.php?r=api/offline-bootstrap')
+      .then(function(r) { return r.json(); })
+      .then(function(data) {
+        if (data && data.status === 'ok') {
+          masterData = data;
+          if (window.OfflineSync && window.OfflineSync.saveMasterData) {
+            window.OfflineSync.saveMasterData(data);
+          }
+          populateDropdowns();
+          renderRateList();
+        }
+      })
+      .catch(function(err) {
+        console.warn('[OfflineApp] Master bootstrap network unavailable, using fallback', err);
+      });
+  }
+
+  function populateDropdowns() {
+    // Customers
+    var custSelects = ['inv-customer', 'rec-customer'];
+    custSelects.forEach(function(id) {
+      var el = document.getElementById(id);
+      if (!el) return;
+      var cur = el.value;
+      el.innerHTML = '<option value="">-- گاہک منتخب کریں یا کیش کاؤنٹر --</option>';
+      masterData.customers.forEach(function(c) {
+        el.innerHTML += '<option value="' + c.id + '" data-name="' + escapeHtml(c.name) + '">' + escapeHtml(c.name) + (c.phone ? ' (' + c.phone + ')' : '') + '</option>';
+      });
+      el.value = cur;
+    });
+
+    // Salesmen
+    var smSelects = ['inv-salesman', 'rec-salesman', 'vis-salesman'];
+    smSelects.forEach(function(id) {
+      var el = document.getElementById(id);
+      if (!el) return;
+      var cur = el.value;
+      el.innerHTML = '<option value="">-- سیلزمین منتخب کریں --</option>';
+      masterData.salesmen.forEach(function(s) {
+        el.innerHTML += '<option value="' + s.id + '">' + escapeHtml(s.name) + (s.area ? ' - ' + s.area : '') + '</option>';
+      });
+      el.value = cur;
+    });
+  }
+
+  function addInvoiceLine() {
+    var wrap = document.getElementById('invoice-items-wrap');
+    if (!wrap) return;
+
+    var rowId = 'row_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4);
+    var div = document.createElement('div');
+    div.className = 'invoice-item-row';
+    div.id = rowId;
+
+    var prodOptions = '<option value="">-- پراڈکٹ منتخب کریں --</option>';
+    masterData.products.forEach(function(p) {
+      prodOptions += '<option value="' + p.id + '" data-price="' + (p.sale_price || 0) + '" data-unit="' + (p.unit_name || 'Packet') + '">' +
+        escapeHtml(p.sku) + ' — ' + escapeHtml(p.name) + ' (Rs ' + Number(p.sale_price).toFixed(2) + ')' +
+      '</option>';
+    });
+
+    div.innerHTML =
+      '<button type="button" class="item-remove-btn" onclick="OfflineApp.removeInvoiceLine(\'' + rowId + '\')">&times;</button>' +
+      '<div class="form-group" style="margin-bottom:8px;">' +
+      '  <label>پراڈکٹ *</label>' +
+      '  <select class="form-control item-prod" onchange="OfflineApp.onProductChange(\'' + rowId + '\')" required>' + prodOptions + '</select>' +
+      '</div>' +
+      '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">' +
+      '  <div class="form-group" style="margin-bottom:6px;">' +
+      '    <label>تعداد (Qty) *</label>' +
+      '    <input type="number" min="1" value="1" class="form-control item-qty" oninput="OfflineApp.calcLine(\'' + rowId + '\')" required>' +
+      '  </div>' +
+      '  <div class="form-group" style="margin-bottom:6px;">' +
+      '    <label>ریٹ (Rs)</label>' +
+      '    <input type="number" step="0.01" class="form-control item-rate" oninput="OfflineApp.calcLine(\'' + rowId + '\')" required>' +
+      '  </div>' +
+      '</div>' +
+      '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px;">' +
+      '  <div class="form-group" style="margin-bottom:0;">' +
+      '    <label>مفت / بونس تعداد</label>' +
+      '    <input type="number" min="0" value="0" class="form-control item-bonus">' +
+      '  </div>' +
+      '  <div class="form-group" style="margin-bottom:0;">' +
+      '    <label>لائن ٹوٹل (Rs)</label>' +
+      '    <input type="text" class="form-control item-total" readonly style="background:#f1f5f9;font-weight:bold;color:#0e5a34;" value="Rs 0.00">' +
+      '  </div>' +
+      '</div>';
+
+    wrap.appendChild(div);
+  }
+
+  function removeInvoiceLine(rowId) {
+    var row = document.getElementById(rowId);
+    if (row) {
+      row.remove();
+      calcInvoiceGrandTotal();
+    }
+  }
+
+  function onProductChange(rowId) {
+    var row = document.getElementById(rowId);
+    if (!row) return;
+    var sel = row.querySelector('.item-prod');
+    var opt = sel.selectedOptions[0];
+    if (opt) {
+      var price = opt.getAttribute('data-price') || 0;
+      var rateInput = row.querySelector('.item-rate');
+      if (rateInput) rateInput.value = price;
+      calcLine(rowId);
+    }
+  }
+
+  function calcLine(rowId) {
+    var row = document.getElementById(rowId);
+    if (!row) return;
+    var qty = parseFloat(row.querySelector('.item-qty')?.value) || 0;
+    var rate = parseFloat(row.querySelector('.item-rate')?.value) || 0;
+    var total = Math.max(0, qty * rate);
+    var totInput = row.querySelector('.item-total');
+    if (totInput) totInput.value = 'Rs ' + total.toFixed(2);
+    calcInvoiceGrandTotal();
+  }
+
+  function calcInvoiceGrandTotal() {
+    var sub = 0;
+    var rows = document.querySelectorAll('.invoice-item-row');
+    rows.forEach(function(r) {
+      var q = parseFloat(r.querySelector('.item-qty')?.value) || 0;
+      var pr = parseFloat(r.querySelector('.item-rate')?.value) || 0;
+      sub += Math.max(0, q * pr);
+    });
+
+    var disc = parseFloat(document.getElementById('inv-discount')?.value) || 0;
+    var grand = Math.max(0, sub - disc);
+
+    var subEl = document.getElementById('inv-subtotal-txt');
+    if (subEl) subEl.textContent = 'Rs ' + sub.toFixed(2);
+    var gEl = document.getElementById('inv-grandtotal-txt');
+    if (gEl) gEl.textContent = 'Rs ' + grand.toFixed(2);
+
+    return { subtotal: sub, discount: disc, grandTotal: grand };
+  }
+
+  function submitInvoice(e) {
+    e.preventDefault();
+    var totals = calcInvoiceGrandTotal();
+    if (totals.subtotal <= 0) {
+      alert('براہ کرم کم از کم ایک آئٹم شامل کریں۔');
+      return;
+    }
+
+    var custSel = document.getElementById('inv-customer');
+    var custId = custSel.value;
+    var custName = custSel.selectedOptions[0]?.getAttribute('data-name') || custSel.selectedOptions[0]?.text || 'کیش گاہک';
+
+    var items = [];
+    document.querySelectorAll('.invoice-item-row').forEach(function(r) {
+      var prodSel = r.querySelector('.item-prod');
+      var pid = prodSel.value;
+      var pName = prodSel.selectedOptions[0]?.text || 'پراڈکٹ';
+      var qty = parseFloat(r.querySelector('.item-qty')?.value) || 0;
+      var rate = parseFloat(r.querySelector('.item-rate')?.value) || 0;
+      var bonus = parseFloat(r.querySelector('.item-bonus')?.value) || 0;
+      if (pid && (qty + bonus) > 0) {
+        items.push({
+          product_id: pid,
+          product_name: pName,
+          qty: qty,
+          price: rate,
+          bonus_qty: bonus,
+          line_total: qty * rate
+        });
+      }
+    });
+
+    var invNo = 'INV-OFF-' + Date.now().toString().slice(-6);
+    var payload = {
+      invoice_no: invNo,
+      customer_id: custId,
+      customer_name: custName,
+      salesman_id: document.getElementById('inv-salesman')?.value || null,
+      date: document.getElementById('inv-date')?.value || new Date().toISOString().split('T')[0],
+      payment_type: document.getElementById('inv-payment-type')?.value || 'cash',
+      items: items,
+      subtotal: totals.subtotal,
+      discount: totals.discount,
+      total: totals.grandTotal
+    };
+
+    saveTransaction('sales_invoice', 'سیل بل: ' + custName + ' (Rs ' + totals.grandTotal.toFixed(2) + ')', payload).then(function() {
+      showInvoiceReceipt(payload);
+      // Reset
+      document.getElementById('invoice-items-wrap').innerHTML = '';
+      addInvoiceLine();
+      calcInvoiceGrandTotal();
+      navTo('dashboard');
+    });
+  }
+
+  function submitRecovery(e) {
+    e.preventDefault();
+    var custSel = document.getElementById('rec-customer');
+    var custId = custSel.value;
+    var custName = custSel.selectedOptions[0]?.getAttribute('data-name') || custSel.selectedOptions[0]?.text || 'گاہک';
+    var amt = parseFloat(document.getElementById('rec-amount')?.value) || 0;
+
+    if (amt <= 0) {
+      alert('براہ کرم درست رقم درج کریں۔');
+      return;
+    }
+
+    var colNo = 'COL-OFF-' + Date.now().toString().slice(-6);
+    var payload = {
+      collection_no: colNo,
+      customer_id: custId,
+      customer_name: custName,
+      amount: amt,
+      date: document.getElementById('rec-date')?.value || new Date().toISOString().split('T')[0],
+      reference: document.getElementById('rec-ref')?.value || '',
+      salesman_id: document.getElementById('rec-salesman')?.value || null,
+      notes: document.getElementById('rec-notes')?.value || ''
+    };
+
+    saveTransaction('collection', 'وصولی: ' + custName + ' (Rs ' + amt.toFixed(2) + ')', payload).then(function() {
+      showRecoveryReceipt(payload);
+      document.getElementById('rec-amount').value = '';
+      document.getElementById('rec-notes').value = '';
+      navTo('dashboard');
+    });
+  }
+
+  function submitExpense(e) {
+    e.preventDefault();
+    var cat = document.getElementById('exp-category').value;
+    var amt = parseFloat(document.getElementById('exp-amount').value) || 0;
+    if (amt <= 0) {
+      alert('براہ کرم خرچے کی رقم درج کریں۔');
+      return;
+    }
+
+    var payload = {
+      category: cat,
+      amount: amt,
+      date: document.getElementById('exp-date').value || new Date().toISOString().split('T')[0],
+      description: document.getElementById('exp-notes').value || ''
+    };
+
+    saveTransaction('expense', 'خرچہ: ' + cat + ' (Rs ' + amt.toFixed(2) + ')', payload).then(function() {
+      alert('✅ خرچہ کامیابی سے محفوظ ہو گیا!');
+      document.getElementById('exp-amount').value = '';
+      document.getElementById('exp-notes').value = '';
+      navTo('dashboard');
+    });
+  }
+
+  function submitVisit(e) {
+    e.preventDefault();
+    var loc = document.getElementById('vis-location').value;
+    var purpose = document.getElementById('vis-purpose').value;
+    var payload = {
+      location_name: loc,
+      purpose: purpose,
+      salesman_id: document.getElementById('vis-salesman').value || null,
+      notes: document.getElementById('vis-notes').value || '',
+      date: new Date().toISOString().split('T')[0]
+    };
+
+    saveTransaction('attendance', 'وزٹ/حاضری: ' + loc + ' (' + purpose + ')', payload).then(function() {
+      alert('✅ حاضری / دکان وزٹ کامیابی سے محفوظ ہو گیا!');
+      document.getElementById('vis-location').value = '';
+      document.getElementById('vis-notes').value = '';
+      navTo('dashboard');
+    });
+  }
+
+  function submitCustomer(e) {
+    e.preventDefault();
+    var name = document.getElementById('cust-name').value;
+    var phone = document.getElementById('cust-phone').value;
+    var address = document.getElementById('cust-address').value;
+
+    var tempId = 'temp_' + Date.now();
+    var payload = { id: tempId, name: name, phone: phone, address: address };
+
+    saveTransaction('customer', 'نیا کسٹمر: ' + name, payload).then(function() {
+      // Add to local masterData right away so user can invoice immediately
+      masterData.customers.push({ id: tempId, name: name, phone: phone });
+      populateDropdowns();
+      alert('✅ گاہک کا اندراج ہو گیا! اب آپ اس کے لیے فورا بل کاٹ سکتے ہیں۔');
+      document.getElementById('cust-name').value = '';
+      document.getElementById('cust-phone').value = '';
+      document.getElementById('cust-address').value = '';
+      navTo('sale');
+    });
+  }
+
+  function saveTransaction(type, title, payload) {
+    return new Promise(function(resolve) {
+      if (window.OfflineSync && window.OfflineSync.saveOfflineEntry) {
+        window.OfflineSync.saveOfflineEntry({
+          type: type,
+          title: title,
+          payload: payload
+        }).then(function(entry) {
+          updateStats();
+          renderHistory();
+          resolve(entry);
+        });
+      } else {
+        // Direct local storage fallback
+        var list = [];
+        try { list = JSON.parse(localStorage.getItem('ctc_offline_queue')) || []; } catch(e){}
+        var entry = {
+          uuid: 'off_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5),
+          type: type,
+          title: title,
+          payload: payload,
+          created_at: new Date().toISOString()
+        };
+        list.push(entry);
+        localStorage.setItem('ctc_offline_queue', JSON.stringify(list));
+        updateStats();
+        renderHistory();
+        resolve(entry);
+      }
+    });
+  }
+
+  function updateStats() {
+    var listPromise = window.OfflineSync && window.OfflineSync.getPendingEntries
+      ? window.OfflineSync.getPendingEntries()
+      : Promise.resolve(JSON.parse(localStorage.getItem('ctc_offline_queue') || '[]'));
+
+    listPromise.then(function(items) {
+      var salesTotal = 0;
+      var colTotal = 0;
+      var expTotal = 0;
+
+      items.forEach(function(x) {
+        var p = x.payload || {};
+        if (x.type === 'sales_invoice' || x.type === 'sale') salesTotal += parseFloat(p.total) || 0;
+        else if (x.type === 'collection') colTotal += parseFloat(p.amount) || 0;
+        else if (x.type === 'expense') expTotal += parseFloat(p.amount) || 0;
+      });
+
+      var sEl = document.getElementById('stat-sales'); if (sEl) sEl.textContent = 'Rs ' + salesTotal.toFixed(0);
+      var cEl = document.getElementById('stat-collections'); if (cEl) cEl.textContent = 'Rs ' + colTotal.toFixed(0);
+      var eEl = document.getElementById('stat-expenses'); if (eEl) eEl.textContent = 'Rs ' + expTotal.toFixed(0);
+      var pEl = document.getElementById('stat-pending'); if (pEl) pEl.textContent = items.length;
+      var cBadge = document.getElementById('sync-count-txt'); if (cBadge) cBadge.textContent = items.length;
+    });
+  }
+
+  function renderHistory() {
+    var cont = document.getElementById('dashboard-recent-list');
+    if (!cont) return;
+
+    var listPromise = window.OfflineSync && window.OfflineSync.getPendingEntries
+      ? window.OfflineSync.getPendingEntries()
+      : Promise.resolve(JSON.parse(localStorage.getItem('ctc_offline_queue') || '[]'));
+
+    listPromise.then(function(items) {
+      if (items.length === 0) {
+        cont.innerHTML = '<div style="text-align:center;color:#64748b;padding:16px;">کوئی پینڈنگ ریکارڈ نہیں۔ تمام ڈیٹا سنک ہے!</div>';
+        return;
+      }
+
+      var html = '<div style="display:flex;flex-direction:column;gap:8px;">';
+      items.slice().reverse().forEach(function(it) {
+        var badge = it.synced
+          ? '<span style="background:#dcfce7;color:#15803d;padding:2px 6px;border-radius:4px;font-size:10px;">✅ سنک شدہ</span>'
+          : '<span style="background:#fef3c7;color:#b45309;padding:2px 6px;border-radius:4px;font-size:10px;">⏳ آف لائن محفوظ</span>';
+
+        html +=
+          '<div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px;display:flex;justify-content:space-between;align-items:center;">' +
+          '  <div>' +
+          '    <strong style="font-size:13px;color:#1e293b;display:block;">' + escapeHtml(it.title) + '</strong>' +
+          '    <small style="color:#64748b;">🕒 ' + new Date(it.created_at).toLocaleTimeString() + '</small>' +
+          '  </div>' +
+          '  <div>' + badge + '</div>' +
+          '</div>';
+      });
+      html += '</div>';
+      cont.innerHTML = html;
+    });
+  }
+
+  function renderRateList() {
+    var cont = document.getElementById('rate-list-wrap');
+    if (!cont) return;
+    if (masterData.products.length === 0) {
+      cont.innerHTML = '<div style="text-align:center;color:#64748b;padding:16px;">پراڈکٹس لوڈ ہو رہی ہیں...</div>';
+      return;
+    }
+    var html = '<div style="display:flex;flex-direction:column;gap:8px;">';
+    masterData.products.forEach(function(p) {
+      html +=
+        '<div class="rate-card" data-search="' + (p.name + ' ' + p.sku).toLowerCase() + '" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px;display:flex;justify-content:space-between;align-items:center;">' +
+        '  <div>' +
+        '    <strong style="font-size:14px;color:#0e5a34;">' + escapeHtml(p.name) + '</strong>' +
+        '    <div style="font-size:11px;color:#64748b;">SKU: ' + escapeHtml(p.sku) + ' · ' + (p.pack_size || p.unit_name || 'Packet') + '</div>' +
+        '  </div>' +
+        '  <div style="text-align:left;">' +
+        '    <div style="font-size:15px;font-weight:bold;color:#0f172a;">Rs ' + Number(p.sale_price).toFixed(2) + '</div>' +
+        '    <small style="font-size:10px;color:#64748b;">فی پیکٹ ریٹ</small>' +
+        '  </div>' +
+        '</div>';
+    });
+    html += '</div>';
+    cont.innerHTML = html;
+  }
+
+  function filterRates(q) {
+    q = (q || '').toLowerCase();
+    document.querySelectorAll('.rate-card').forEach(function(el) {
+      var s = el.getAttribute('data-search') || '';
+      el.style.display = s.includes(q) ? 'flex' : 'none';
+    });
+  }
+
+  function showInvoiceReceipt(inv) {
+    var modal = document.getElementById('receipt-modal');
+    document.getElementById('rec-slip-title').textContent = 'سیلز انوائس بل (کیش/ادھار)';
+    document.getElementById('rec-slip-no').textContent = inv.invoice_no;
+    document.getElementById('rec-slip-date').textContent = inv.date;
+
+    var bodyHtml = '<div style="border-bottom:1px dashed #cbd5e1;padding-bottom:6px;margin-bottom:6px;">' +
+      '<div><strong>گاہک:</strong> ' + escapeHtml(inv.customer_name) + '</div>' +
+      '<div><strong>ادائیگی:</strong> ' + (inv.payment_type === 'cash' ? 'نقد (Cash)' : 'ادھار کھاتہ (Credit)') + '</div>' +
+      '</div>' +
+      '<div style="font-weight:bold;display:flex;justify-content:space-between;border-bottom:1px solid #e2e8f0;padding-bottom:4px;margin-bottom:6px;">' +
+      '  <span>تفصیل آئٹم</span><span>تعداد x ریٹ</span><span>رقم</span>' +
+      '</div>';
+
+    inv.items.forEach(function(it) {
+      bodyHtml +=
+        '<div style="display:flex;justify-content:space-between;margin-bottom:4px;font-size:12px;">' +
+        '  <span>' + escapeHtml(it.product_name) + (it.bonus_qty > 0 ? ' <small style="color:#0e5a34;">(+' + it.bonus_qty + ' مفت)</small>' : '') + '</span>' +
+        '  <span>' + it.qty + ' x ' + it.price + '</span>' +
+        '  <strong>Rs ' + it.line_total.toFixed(2) + '</strong>' +
+        '</div>';
+    });
+
+    document.getElementById('rec-slip-body').innerHTML = bodyHtml;
+    document.getElementById('rec-slip-totals').innerHTML =
+      '<div class="receipt-row"><span>سب ٹوٹل:</span><span>Rs ' + inv.subtotal.toFixed(2) + '</span></div>' +
+      '<div class="receipt-row"><span>ڈسکاؤنٹ:</span><span>Rs ' + inv.discount.toFixed(2) + '</span></div>' +
+      '<div class="receipt-total"><span>کل میزان:</span><span>Rs ' + inv.total.toFixed(2) + '</span></div>';
+
+    modal.style.display = 'flex';
+  }
+
+  function showRecoveryReceipt(rec) {
+    var modal = document.getElementById('receipt-modal');
+    document.getElementById('rec-slip-title').textContent = 'کیش وصولی رسید (Payment Receipt)';
+    document.getElementById('rec-slip-no').textContent = rec.collection_no;
+    document.getElementById('rec-slip-date').textContent = rec.date;
+
+    document.getElementById('rec-slip-body').innerHTML =
+      '<div style="margin-bottom:10px;">' +
+      '  <div><strong>گاہک کا نام:</strong> ' + escapeHtml(rec.customer_name) + '</div>' +
+      '  <div><strong>رسید نمبر:</strong> ' + (rec.reference || 'N/A') + '</div>' +
+      '  <div><strong>ریمارکس:</strong> ' + (rec.notes || 'کیش وصولی') + '</div>' +
+      '</div>';
+
+    document.getElementById('rec-slip-totals').innerHTML =
+      '<div class="receipt-total" style="font-size:17px;color:#0e5a34;">' +
+      '  <span>وصول شدہ رقم:</span>' +
+      '  <span>Rs ' + Number(rec.amount).toFixed(2) + '</span>' +
+      '</div>';
+
+    modal.style.display = 'flex';
+  }
+
+  function closeReceipt() {
+    var modal = document.getElementById('receipt-modal');
+    if (modal) modal.style.display = 'none';
+  }
+
+  function navTo(screenId) {
+    document.querySelectorAll('.screen').forEach(function(s) { s.classList.remove('active'); });
+    document.querySelectorAll('.nav-item').forEach(function(n) { n.classList.remove('active'); });
+
+    var target = document.getElementById('screen-' + screenId);
+    if (target) target.classList.add('active');
+
+    var btn = document.querySelector('.nav-item[onclick*="' + screenId + '"]');
+    if (btn) btn.classList.add('active');
+
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function syncNow() {
+    if (window.OfflineSync && window.OfflineSync.triggerSync) {
+      window.OfflineSync.triggerSync();
+      setTimeout(function() {
+        updateStats();
+        renderHistory();
+      }, 1500);
+    } else {
+      alert('سنک سروس چیک کی جا رہی ہے...');
+    }
+  }
+
+  function escapeHtml(s) {
+    if (!s) return '';
+    var d = document.createElement('div');
+    d.textContent = String(s);
+    return d.innerHTML;
+  }
+
+  return {
+    init: init,
+    navTo: navTo,
+    addInvoiceLine: addInvoiceLine,
+    removeInvoiceLine: removeInvoiceLine,
+    onProductChange: onProductChange,
+    calcLine: calcLine,
+    calcInvoiceGrandTotal: calcInvoiceGrandTotal,
+    submitInvoice: submitInvoice,
+    submitRecovery: submitRecovery,
+    submitExpense: submitExpense,
+    submitVisit: submitVisit,
+    submitCustomer: submitCustomer,
+    syncNow: syncNow,
+    closeReceipt: closeReceipt,
+    filterRates: filterRates,
+    renderHistory: renderHistory
+  };
+})();
+
+document.addEventListener('DOMContentLoaded', OfflineApp.init);
+</script>
+</body>
+</html>

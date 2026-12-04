@@ -35,7 +35,7 @@ final class ProductsController {
                 'sale_price' => round(num(inp('sale_price')), 2),
                 'issue_rate' => round(num(inp('issue_rate')), 2),
                 'min_price' => round(num(inp('min_price')), 2),
-                'tax_rate' => round(num(inp('tax_rate')), 2),
+                
                 'reorder_level' => round(num(inp('reorder_level')), 3),
                 'has_expiry' => inp('has_expiry') ? 1 : 0,
                 'is_active' => isset($_POST['is_active']) ? (int)(bool)$_POST['is_active'] : 1,
@@ -76,7 +76,7 @@ final class ProductsController {
             }
         };
         if ($id) {
-                db_exec('UPDATE products SET sku=?, name=?, description=?, category_id=?, unit_id=?, kind=?, pack_size=?, purchase_price=?, sale_price=?, issue_rate=?, min_price=?, tax_rate=?, reorder_level=?, has_expiry=?, is_active=? WHERE id=?',
+                db_exec('UPDATE products SET sku=?, name=?, description=?, category_id=?, unit_id=?, kind=?, pack_size=?, purchase_price=?, sale_price=?, issue_rate=?, min_price=?, reorder_level=?, has_expiry=?, is_active=? WHERE id=?',
                     array_merge(array_values($data), [$id]));
                 self::handleProductPhoto($id);
                 $savePackaging($id);

@@ -111,7 +111,7 @@ final class ProductionController {
                     $prodName = (string)db_val('SELECT name FROM products WHERE id = ?', [(int)$o['product_id']]);
                     Notifications::notifyProductionCompleted($id, (string)$o['order_no'], $prodName, $qtyProduced);
                 } catch (Throwable $e) { error_log('notify production completed: ' . $e->getMessage()); }
-                flash('success', __('Production completed â€” finished goods received into stock at actual cost.'));
+                flash('success', __('Production completed — finished goods received into stock at actual cost.'));
                 redirect('production/orders');
             } catch (Throwable $e) {
                 flash('error', $e->getMessage());
@@ -280,6 +280,19 @@ final class ProductionController {
                         JOIN products p ON p.id = bl.material_id
                         WHERE b.is_active = 1");
 
+        $dateInput = (string)inp('date', '');
+        $entryDate = preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateInput) ? $dateInput : today();
+
+        [$reportFrom, $reportTo, $runs, $runItems, $rmTotals] = self::dailyRuns();
+        [$dayRuns, $dayRunItems, $dayRmTotals] = self::dailyRunsForDate($entryDate);
+        $monthStart = date('Y-m-01');
+        $monthEnd = date('Y-m-t');
+        $monthPackets = (float)db_val("SELECT COALESCE(SUM(i.qty),0)
+                                       FROM daily_production_items i
+                                       JOIN daily_production r ON r.id = i.run_id
+                                       WHERE r.status = 'posted' AND r.date BETWEEN ? AND ?",
+                                      [$monthStart, $monthEnd]);
+
         view('production/run', [
             'products' => $products,
             'rawMaterials' => $rawMaterials,
@@ -287,8 +300,72 @@ final class ProductionController {
             'defaultWh' => $defaultWh,
             'boms' => $boms,
             'today' => today(),
+            'entryDate' => $entryDate,
+            'reportFrom' => $reportFrom,
+            'reportTo' => $reportTo,
+            'runs' => $runs,
+            'runItems' => $runItems,
+            'rmTotals' => $rmTotals,
+            'dayRuns' => $dayRuns,
+            'dayRunItems' => $dayRunItems,
+            'dayRmTotals' => $dayRmTotals,
+            'monthPackets' => $monthPackets,
             'title' => __('Daily Production Entry')
         ]);
+    }
+
+    /** Posted daily production runs for the report under the entry form. */
+    private static function dailyRuns(): array {
+        $from = preg_match('/^\d{4}-\d{2}-\d{2}$/', inp('report_from', '')) ? inp('report_from') : date('Y-m-01');
+        $to   = preg_match('/^\d{4}-\d{2}-\d{2}$/', inp('report_to', '')) ? inp('report_to') : today();
+        $runs = db_all("SELECT r.id, r.run_no, r.date, r.notes, r.status,
+                               COALESCE(u.full_name, u.username) AS recorded_by,
+                               (SELECT COUNT(*) FROM daily_production_items i WHERE i.run_id = r.id) AS item_count,
+                               (SELECT COALESCE(SUM(i.qty),0) FROM daily_production_items i WHERE i.run_id = r.id) AS packets
+                        FROM daily_production r LEFT JOIN users u ON u.id = r.created_by
+                        WHERE r.status = 'posted' AND r.date BETWEEN ? AND ?
+                        ORDER BY r.date DESC, r.id DESC LIMIT 200", [$from, $to]);
+        $runItems = []; $rmTotals = [];
+        $ids = array_values(array_filter(array_column($runs, 'id')));
+        if ($ids) {
+            $in = implode(',', array_fill(0, count($ids), '?'));
+            foreach (db_all("SELECT i.run_id, i.qty, i.batch_no, i.line_notes, p.name AS product_name, p.sku
+                             FROM daily_production_items i JOIN products p ON p.id = i.product_id
+                             WHERE i.run_id IN ($in) ORDER BY i.id", $ids) as $row) {
+                $runItems[(int)$row['run_id']][] = $row;
+            }
+            foreach (db_all("SELECT run_id, COALESCE(SUM(qty_kg),0) AS kg FROM daily_production_rm_items
+                             WHERE run_id IN ($in) GROUP BY run_id", $ids) as $row) {
+                $rmTotals[(int)$row['run_id']] = (float)$row['kg'];
+            }
+        }
+        return [$from, $to, $runs, $runItems, $rmTotals];
+    }
+
+    /** Posted production runs for one selected date, with their item and RM totals. */
+    private static function dailyRunsForDate(string $date): array {
+        $runs = db_all("SELECT r.id, r.run_no, r.date, r.notes, r.status,
+                               COALESCE(u.full_name, u.username) AS recorded_by,
+                               (SELECT COUNT(*) FROM daily_production_items i WHERE i.run_id = r.id) AS item_count,
+                               (SELECT COALESCE(SUM(i.qty),0) FROM daily_production_items i WHERE i.run_id = r.id) AS packets
+                        FROM daily_production r LEFT JOIN users u ON u.id = r.created_by
+                        WHERE r.status = 'posted' AND r.date = ?
+                        ORDER BY r.id DESC LIMIT 200", [$date]);
+        $runItems = []; $rmTotals = [];
+        $ids = array_values(array_filter(array_column($runs, 'id')));
+        if ($ids) {
+            $in = implode(',', array_fill(0, count($ids), '?'));
+            foreach (db_all("SELECT i.run_id, i.qty, i.batch_no, i.line_notes, p.name AS product_name, p.sku
+                             FROM daily_production_items i JOIN products p ON p.id = i.product_id
+                             WHERE i.run_id IN ($in) ORDER BY i.id", $ids) as $row) {
+                $runItems[(int)$row['run_id']][] = $row;
+            }
+            foreach (db_all("SELECT run_id, COALESCE(SUM(qty_kg),0) AS kg FROM daily_production_rm_items
+                             WHERE run_id IN ($in) GROUP BY run_id", $ids) as $row) {
+                $rmTotals[(int)$row['run_id']] = (float)$row['kg'];
+            }
+        }
+        return [$runs, $runItems, $rmTotals];
     }
 
     private static function recordRun(): void {
@@ -442,6 +519,105 @@ final class ProductionController {
         redirect($back);
     }
 
+    /** Edit form for a posted daily production run (Owner/Admin only). */
+    public static function editRunForm(): void {
+        if (!Auth::can('production.create')) { http_response_code(403); exit('Forbidden'); }
+        if (!is_owner_or_admin()) { http_response_code(403); exit('Forbidden — only Owner/Admin may edit posted production.'); }
+        $id = intv(inp('id'));
+        $run = $id ? db_one('SELECT * FROM daily_production WHERE id = ?', [$id]) : null;
+        if (!$run || $run['status'] !== 'posted') { flash('error', __('Production entry not found or not editable.')); redirect('production/run'); }
+        $products = db_all("SELECT p.id, p.sku, p.name, p.pack_size, u.short AS unit_short
+                            FROM products p LEFT JOIN units u ON u.id = p.unit_id
+                            WHERE p.is_active = 1 AND p.kind = 'finished' ORDER BY p.name");
+        $items = db_all("SELECT i.*, p.name AS product_name, p.sku FROM daily_production_items i
+                         JOIN products p ON p.id = i.product_id WHERE i.run_id = ? ORDER BY i.id", [$id]);
+        $rmItems = db_all("SELECT r.*, p.name AS product_name, p.sku, w.name AS warehouse_name
+                           FROM daily_production_rm_items r JOIN products p ON p.id = r.product_id
+                           LEFT JOIN warehouses w ON w.id = r.warehouse_id WHERE r.run_id = ? ORDER BY r.id", [$id]);
+        view('production/run_edit', [
+            'run' => $run, 'items' => $items, 'rmItems' => $rmItems, 'products' => $products,
+            'title' => __('Edit Daily Production')
+        ]);
+    }
+
+    /** Apply corrections to a posted run (Owner/Admin only). Stock deltas are audited. */
+    public static function editRun(): void {
+        require_post(); csrf_verify();
+        if (!Auth::can('production.create')) { http_response_code(403); exit('Forbidden'); }
+        if (!is_owner_or_admin()) { http_response_code(403); exit('Forbidden — only Owner/Admin may edit posted production.'); }
+        $id = intv(inp('id'));
+        $run = $id ? db_one('SELECT * FROM daily_production WHERE id = ?', [$id]) : null;
+        if (!$run || $run['status'] !== 'posted') { flash('error', __('Production entry not found or not editable.')); redirect('production/run'); }
+        $date = trim(inp('date'));
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) { flash('error', __('Invalid production date.')); redirect('production/run', ['edit' => $id]); }
+        $notes = trim(inp('notes'));
+
+        $ids = $_POST['items']['id'] ?? [];
+        $qtys = $_POST['items']['qty'] ?? [];
+        $batches = $_POST['items']['batch_no'] ?? [];
+        $lineNotes = $_POST['items']['line_notes'] ?? [];
+        $changes = [];
+        foreach ($ids as $i => $rawId) {
+            $itemId = (int)$rawId;
+            $old = $itemId ? db_one('SELECT * FROM daily_production_items WHERE id = ? AND run_id = ?', [$itemId, $id]) : null;
+            if (!$old) continue;
+            $newQty = round(num((string)($qtys[$i] ?? '0')), 3);
+            if ($newQty <= 0) { flash('error', __('Produced quantity must be positive.')); redirect('production/run', ['edit' => $id]); }
+            $changes[] = [
+                'row' => $old,
+                'qty' => $newQty,
+                'batch' => trim((string)($batches[$i] ?? '')) ?: null,
+                'line_notes' => trim((string)($lineNotes[$i] ?? '')) ?: null,
+            ];
+        }
+        if (!$changes) { flash('error', __('No production lines were submitted.')); redirect('production/run', ['edit' => $id]); }
+
+        try {
+            $whId = self::fgWarehouseId();
+            if (!$whId) throw new RuntimeException(__('No finished-goods warehouse found.'));
+            Database::transaction(function () use ($id, $date, $notes, $changes, $whId) {
+                foreach ($changes as $c) {
+                    $old = $c['row'];
+                    $oldQty = (float)$old['qty'];
+                    $delta = round($c['qty'] - $oldQty, 3);
+                    $pid = (int)$old['product_id'];
+                    if (abs($delta) < 0.0009) {
+                        // qty unchanged
+                    } elseif ($delta > 0) {
+                        // Produced more — add the extra finished goods into stock.
+                        $cost = Inventory::avgCost($pid, $whId);
+                        if ($cost <= 0) $cost = (float)db_val('SELECT purchase_price FROM products WHERE id = ?', [$pid]);
+                        Inventory::receive($pid, $whId, $delta, $cost, 'production_in', 'daily_production_edit',
+                            $id, $c['batch'], null, 'Production qty correction +' . number_format($delta, 3) . ' packets');
+                    } else {
+                        // Produced less — remove the excess finished goods from stock.
+                        $remove = -$delta;
+                        $onHand = Inventory::balance($pid, $whId);
+                        if ($onHand + 0.0009 < $remove) {
+                            throw new RuntimeException(sprintf(__('Insufficient stock for %s in %s (on hand %.3f, requested %.3f).'),
+                                db_val('SELECT name FROM products WHERE id = ?', [$pid]), db_val('SELECT name FROM warehouses WHERE id = ?', [$whId]), $onHand, $remove));
+                        }
+                        Inventory::issue($pid, $whId, $remove, 'production_out', 'daily_production_edit',
+                            $id, $c['batch'], null, 'Production qty correction ' . number_format($delta, 3) . ' packets');
+                    }
+                    db_exec('UPDATE daily_production_items SET qty = ?, batch_no = ?, line_notes = ? WHERE id = ?',
+                        [$c['qty'], $c['batch'], $c['line_notes'], (int)$old['id']]);
+                    if (abs($delta) >= 0.0009) {
+                        audit('update', 'daily_production_items', (int)$old['id'],
+                            sprintf('Production qty corrected %.3f → %.3f packets (delta %+.3f)', $oldQty, $c['qty'], $delta));
+                    }
+                }
+                db_exec("UPDATE daily_production SET date = ?, notes = ? WHERE id = ?", [$date, $notes ?: null, $id]);
+                db_exec("UPDATE rm_daily_usage SET usage_date = ? WHERE production_run_id = ? AND status = 'posted'", [$date, $id]);
+                audit('edit', 'daily_production', $id, 'Production run corrected — date ' . $date . ', ' . count($changes) . ' line(s)');
+            });
+            flash('success', __('Production entry updated — stock adjusted where quantities changed.'));
+        } catch (Throwable $e) {
+            flash('error', $e->getMessage());
+        }
+        redirect('production/run', ['edit' => $id]);
+    }
+
     /** Void a posted daily entry (Owner/Admin only). Issues the goods back out; audited, exactly once. */
     public static function reverseRun(): void {
         if (!is_owner_or_admin()) { http_response_code(403); exit('Forbidden'); }
@@ -449,8 +625,8 @@ final class ProductionController {
         $id = intv(inp('id'));
         $reason = trim(inp('reason'));
         $run = $id ? db_one('SELECT * FROM daily_production WHERE id = ?', [$id]) : null;
-        if (!$run) { flash('error', __('Production entry not found.')); redirect('production'); }
-        if ($run['status'] !== 'posted') { flash('error', __('Only posted entries can be reversed.')); redirect('production'); }
+        if (!$run) { flash('error', __('Production entry not found.')); redirect('production/run'); }
+        if ($run['status'] !== 'posted') { flash('error', __('Only posted entries can be reversed.')); redirect('production/run'); }
         $whId = self::fgWarehouseId();
         try {
             Database::transaction(function () use ($run, $id, $reason, $whId) {
@@ -482,7 +658,7 @@ final class ProductionController {
             error_log('reverse run: ' . $e->getMessage());
             flash('error', $e->getMessage());
         }
-        redirect('production');
+        redirect('production/run');
     }
 
     /** Production reports: daily, monthly, date-range (printable). */
@@ -500,12 +676,14 @@ final class ProductionController {
         $params = [$from, $to];
         $where = "r.date BETWEEN ? AND ? AND r.status = 'posted'";
         if ($productId) { $where .= ' AND i.product_id = ?'; $params[] = $productId; }
-        $rows = db_all("SELECT r.date AS row_date, p.id AS product_id, p.sku, p.name, p.kind, c.name AS category, u.short AS unit_short,
+        $rows = db_all("SELECT r.date AS row_date, r.id AS run_id, 'run' AS source,
+                p.id AS product_id, p.sku, p.name, p.kind, c.name AS category, u.short AS unit_short,
                 i.qty, i.batch_no, r.run_no, COALESCE(uu.full_name, uu.username) AS recorded_by
             FROM daily_production_items i JOIN daily_production r ON r.id = i.run_id JOIN products p ON p.id = i.product_id
             LEFT JOIN product_categories c ON c.id = p.category_id LEFT JOIN units u ON u.id = p.unit_id LEFT JOIN users uu ON uu.id = r.created_by
             WHERE $where ORDER BY r.date DESC, p.name", $params);
-        $orderRows = db_all("SELECT DATE(o.completed_at) AS row_date, p.id AS product_id, p.sku, p.name, p.kind, c.name AS category, u.short AS unit_short,
+        $orderRows = db_all("SELECT DATE(o.completed_at) AS row_date, NULL AS run_id, 'order' AS source,
+                p.id AS product_id, p.sku, p.name, p.kind, c.name AS category, u.short AS unit_short,
                 o.qty_produced AS qty, o.batch_no, o.order_no AS run_no, COALESCE(uu.full_name, uu.username) AS recorded_by
             FROM production_orders o JOIN products p ON p.id = o.product_id LEFT JOIN product_categories c ON c.id = p.category_id LEFT JOIN units u ON u.id = p.unit_id LEFT JOIN users uu ON uu.id = o.created_by
             WHERE o.status = 'completed' AND DATE(o.completed_at) BETWEEN ? AND ?" . ($productId ? " AND o.product_id = ?" : "") . " ORDER BY o.completed_at DESC", $productId ? [$from, $to, $productId] : [$from, $to]);

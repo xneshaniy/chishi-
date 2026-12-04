@@ -1,6 +1,6 @@
 <?php
 $title = $user ? 'Edit User' : 'New User';
-$sel = $userRoles ?? [1];
+$sel = $userRoles ?? (isset($roles[0]['id']) ? [(int)$roles[0]['id']] : []);
 $userPerms = $userPerms ?? [];
 $rolePermMap = $rolePermMap ?? [];
 
@@ -61,12 +61,9 @@ $moduleLabels = [
     <div>
       <label class="f"><?= $user ? __('New Password (leave blank to keep current)') : __('Password * (min 8 chars)') ?></label>
       <div style="position:relative">
-        <input class="f" id="user-password-input" name="password" type="password" autocomplete="new-password" <?= $user ? '' : 'required' ?> placeholder="<?= $user ? ($user['temp_password'] ? __('Current: ') . e($user['temp_password']) : '••••••••') : 'e.g. Pass@1234' ?>" style="padding-right:40px">
+        <input class="f" id="user-password-input" name="password" type="password" autocomplete="new-password" <?= $user ? '' : 'required minlength="8"' ?> placeholder="••••••••" style="padding-right:40px">
         <button type="button" onclick="toggleLocalPwd()" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;font-size:16px;color:#666" title="<?= e(__('Show / Hide Password')) ?>">👁️</button>
       </div>
-      <?php if ($user && !empty($user['temp_password'])): ?>
-        <small class="muted" style="display:block;margin-top:4px"><?= __('Stored Password: ') ?><code><?= e($user['temp_password']) ?></code></small>
-      <?php endif; ?>
     </div>
   </div>
 

@@ -2,6 +2,7 @@
 $isRaw = !empty($_GET['raw']) || inp('raw');
 $title = $isRaw ? __('Add New Purchase — Raw Material') : __('Receive Goods (GRN)');
 ?>
+<?php partial('partials/approval_notice', ['noticeKey' => 'Manager daily work approval notice']); ?>
 <?php if ($isRaw): /* ============ SIMPLE RAW MATERIAL PURCHASE ============ */ ?>
 <div class="simple-hero no-print" style="padding:14px 18px;margin-bottom:14px">
   <div class="greet">
@@ -53,11 +54,12 @@ $title = $isRaw ? __('Add New Purchase — Raw Material') : __('Receive Goods (G
       <table class="tbl" id="rawItemsTbl">
         <thead>
           <tr>
-            <th style="min-width:220px"><?= __('Raw Material Name *') ?></th>
-            <th class="num" style="min-width:130px"><?= __('Quantity (KG) *') ?></th>
-            <th class="num" style="min-width:130px"><?= __('Quantity (TON)') ?></th>
-            <th class="num" style="min-width:130px"><?= __('Rate / KG (Rs)') ?></th>
-            <th class="num" style="min-width:140px"><?= __('Total Amount') ?></th>
+            <th style="min-width:200px"><?= __('Raw Material Name *') ?></th>
+            <th class="num" style="min-width:110px"><?= __('Bags (60 KG)') ?></th>
+            <th class="num" style="min-width:120px"><?= __('Quantity (KG) *') ?></th>
+            <th class="num" style="min-width:115px"><?= __('Quantity (TON)') ?></th>
+            <th class="num" style="min-width:120px"><?= __('Rate / KG (Rs)') ?></th>
+            <th class="num" style="min-width:130px"><?= __('Total Amount') ?></th>
             <th style="width:40px"></th>
           </tr>
         </thead>
@@ -72,6 +74,9 @@ $title = $isRaw ? __('Add New Purchase — Raw Material') : __('Receive Goods (G
               </select>
               <input type="hidden" name="items[unit][]" value="KG">
               <input type="hidden" name="items[tax_rate][]" value="0.00">
+            </td>
+            <td>
+              <input class="f raw-bag num" type="number" step="0.01" min="0" placeholder="0.00" title="1 Bag = 60 KG">
             </td>
             <td>
               <input class="f raw-kg num" type="number" step="0.01" min="0.01" name="items[qty][]" placeholder="0.00" required>
@@ -141,6 +146,7 @@ $title = $isRaw ? __('Add New Purchase — Raw Material') : __('Receive Goods (G
 <script>
 (function() {
   var tonFactor = <?= json_encode((float)setting('rm_unit_ton', '1000')) ?> || 1000;
+  var bagFactor = 60; // 1 Bag = 60 KG
   var supplierProductsMap = <?= $supplierProductsMap ?? '{}' ?>;
   var allRawProducts = <?= json_encode($rawProducts ?? []) ?>;
   var selSupplier = document.getElementById('selSupplier');
@@ -236,13 +242,27 @@ $title = $isRaw ? __('Add New Purchase — Raw Material') : __('Receive Goods (G
     var row = target.closest('.raw-row');
     if (!row) return;
 
+    var bagInput = row.querySelector('.raw-bag');
     var kgInput = row.querySelector('.raw-kg');
     var tonInput = row.querySelector('.raw-ton');
     var rateInput = row.querySelector('.raw-rate');
     var totalInput = row.querySelector('.raw-total');
 
-    if (target.classList.contains('raw-kg')) {
+    if (target.classList.contains('raw-bag')) {
+      var bags = parseFloat(target.value) || 0;
+      var kg = bags > 0 ? bags * bagFactor : 0;
+      if (kgInput) kgInput.value = kg > 0 ? kg.toFixed(2) : '';
+      if (tonInput) tonInput.value = kg > 0 ? (kg / tonFactor).toFixed(4) : '';
+      var rate = parseFloat(rateInput.value) || 0;
+      var tot = parseFloat(totalInput.value) || 0;
+      if (rate > 0) {
+        totalInput.value = (kg * rate).toFixed(2);
+      } else if (tot > 0 && kg > 0) {
+        rateInput.value = (tot / kg).toFixed(2);
+      }
+    } else if (target.classList.contains('raw-kg')) {
       var kg = parseFloat(target.value) || 0;
+      if (bagInput) bagInput.value = kg > 0 ? (kg / bagFactor).toFixed(2) : '';
       if (tonInput) tonInput.value = kg > 0 ? (kg / tonFactor).toFixed(4) : '';
       var rate = parseFloat(rateInput.value) || 0;
       var tot = parseFloat(totalInput.value) || 0;
@@ -255,6 +275,7 @@ $title = $isRaw ? __('Add New Purchase — Raw Material') : __('Receive Goods (G
       var ton = parseFloat(target.value) || 0;
       var kg = ton > 0 ? ton * tonFactor : 0;
       if (kgInput) kgInput.value = kg > 0 ? kg.toFixed(2) : '';
+      if (bagInput) bagInput.value = kg > 0 ? (kg / bagFactor).toFixed(2) : '';
       var rate = parseFloat(rateInput.value) || 0;
       var tot = parseFloat(totalInput.value) || 0;
       if (rate > 0) {
@@ -299,6 +320,7 @@ $title = $isRaw ? __('Add New Purchase — Raw Material') : __('Receive Goods (G
     var clone = firstRow.cloneNode(true);
     var cloneSelect = clone.querySelector('.raw-prod');
     updateRowOptions(cloneSelect, '');
+    if (clone.querySelector('.raw-bag')) clone.querySelector('.raw-bag').value = '';
     clone.querySelector('.raw-kg').value = '';
     clone.querySelector('.raw-ton').value = '';
     clone.querySelector('.raw-rate').value = '';
@@ -336,11 +358,11 @@ $title = $isRaw ? __('Add New Purchase — Raw Material') : __('Receive Goods (G
   <div><label class="f"><?= __('Invoice Discount (Rs)') ?></label><input class="f" type="number" step="0.01" min="0" name="discount" id="invDiscount" value="0.00"></div>
 </div>
 <h3 style="font-size:13px;margin:14px 0 6px"><?= __('Items') ?><span class="muted" style="font-weight:400"><?= __('(check “Bonus” for supplier free goods — they add stock at zero cost and never increase the payable)') ?></span></h3>
-<div class="table-wrap"><table class="tbl"><thead><tr><th><?= __('Item') ?></th><th><?= __('Qty') ?></th><th><?= __('Unit') ?></th><th><?= __('Unit Cost') ?></th><th><?= __('Tax %') ?></th><th><?= __('Bonus') ?></th><th class="num"><?= __('Line Total') ?></th><th></th></tr></thead><tbody id="itemsBody">
+<div class="table-wrap"><table class="tbl"><thead><tr><th><?= __('Item') ?></th><th><?= __('Qty') ?></th><th><?= __('Unit') ?></th><th><?= __('Unit Cost') ?></th><th><?= __('Bonus') ?></th><th class="num"><?= __('Line Total') ?></th><th></th></tr></thead><tbody id="itemsBody">
 <?php if ($po && $poItems): foreach ($poItems as $k => $it): ?>
-<tr><td><select class="f" name="items[product_id][<?= $k ?>]" required></select></td><td><input class="f" style="width:80px" type="number" step="0.001" min="0" name="items[qty][<?= $k ?>]" value="<?= e(qty($it['qty'])) ?>" required></td><td><select class="f item-unit" style="width:74px" name="items[unit][<?= $k ?>]"><option value="KG">KG</option></select></td><td><input class="f" style="width:100px" type="number" step="0.01" min="0" name="items[cost][<?= $k ?>]" value="<?= e($it['unit_cost']) ?>" required></td><td><input class="f" style="width:65px" type="number" step="0.01" min="0" name="items[tax_rate][<?= $k ?>]" value="0.00"></td><td style="text-align:center"><input type="checkbox" name="items[is_bonus][<?= $k ?>]" value="1"></td><td class="line-total num">0.00</td><td><button type="button" class="btn btn-danger btn-sm" data-remove>✕</button></td></tr>
+<tr><td><select class="f" name="items[product_id][<?= $k ?>]" required></select></td><td><input class="f" style="width:80px" type="number" step="0.001" min="0" name="items[qty][<?= $k ?>]" value="<?= e(qty($it['qty'])) ?>" required></td><td><select class="f item-unit" style="width:74px" name="items[unit][<?= $k ?>]"><option value="KG">KG</option></select></td><td><input class="f" style="width:100px" type="number" step="0.01" min="0" name="items[cost][<?= $k ?>]" value="<?= e($it['unit_cost']) ?>" required></td><td style="text-align:center"><input type="checkbox" name="items[is_bonus][<?= $k ?>]" value="1"></td><td class="line-total num">0.00</td><td><button type="button" class="btn btn-danger btn-sm" data-remove>✕</button></td></tr>
 <?php endforeach; else: ?>
-<tr><td><select class="f" name="items[product_id][0]" required><option value=""><?= __('— select product —') ?></option></select></td><td><input class="f" style="width:80px" type="number" step="0.001" min="0" name="items[qty][0]" value="1" required></td><td><select class="f item-unit" style="width:74px" name="items[unit][0]"><option value="KG">KG</option></select></td><td><input class="f" style="width:100px" type="number" step="0.01" min="0" name="items[cost][0]" value="0.00" required></td><td><input class="f" style="width:65px" type="number" step="0.01" min="0" name="items[tax_rate][0]" value="0.00"></td><td style="text-align:center"><input type="checkbox" name="items[is_bonus][0]" value="1"></td><td class="line-total num">0.00</td><td></td></tr>
+<tr><td><select class="f" name="items[product_id][0]" required><option value=""><?= __('— select product —') ?></option></select></td><td><input class="f" style="width:80px" type="number" step="0.001" min="0" name="items[qty][0]" value="1" required></td><td><select class="f item-unit" style="width:74px" name="items[unit][0]"><option value="KG">KG</option></select></td><td><input class="f" style="width:100px" type="number" step="0.01" min="0" name="items[cost][0]" value="0.00" required></td><td style="text-align:center"><input type="checkbox" name="items[is_bonus][0]" value="1"></td><td class="line-total num">0.00</td><td></td></tr>
 <?php endif; ?>
 </tbody></table></div>
 <button class="btn btn-outline btn-sm mt" type="button" id="addLine"><?= __('+ Add Line') ?></button>

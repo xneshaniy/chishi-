@@ -79,7 +79,7 @@ $_POST = [
         'qty' => [(string)$qtyKg],
         'unit' => ['KG'],
         'cost' => [(string)$rateKg],
-        'tax_rate' => ['0.00'],
+        
     ],
 ];
 

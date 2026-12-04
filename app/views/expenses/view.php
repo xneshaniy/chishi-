@@ -17,6 +17,12 @@
 </div>
 <table class="tbl" style="margin-top:14px"><tbody>
   <tr><td style="width:55%"><?= __('Description') ?></td><td><?= e($x['description'] ?? '') ?></td></tr>
+  <?php
+    $metadata = json_decode((string)($x['metadata'] ?? ''), true);
+    if (is_array($metadata)) { foreach ($metadata as $k => $v): ?>
+      <tr><td><?= e(ucwords(str_replace(['_','-'],' ',(string)$k))) ?></td><td><?= e((string)$v) ?></td></tr>
+    <?php endforeach; }
+  ?>
   <tr><td><?= __('Amount in words') ?></td><td><strong><?= e(amount_in_words((float)$x['amount'])) ?></strong></td></tr>
   <tr><td style="font-size:16px"><strong><?= __('AMOUNT') ?></strong></td><td style="font-size:16px"><strong><?= __('Rs') ?><?= money($x['amount'], false) ?></strong></td></tr>
 </tbody></table>
@@ -25,7 +31,7 @@
   <div style="text-align:center;min-width:150px;border-top:1px solid var(--charcoal);padding-top:6px"><?= __('Checked by') ?></div>
   <div style="text-align:center;min-width:150px;border-top:1px solid var(--charcoal);padding-top:6px"><?= __('Approved by') ?></div>
 </div>
-<p class="help"><?= __('Status:') ?><?= strtoupper(e($x['status'])) ?><?= !empty($x['journal_entry_id']) ? ' · ' . __('Journal posted') : '' ?><?= __(' · Generated') ?> <?= dt_display(now_local()) ?><?= __(' · Software: JUSTI NUMBER ONE ERP') ?></p>
+<p class="help"><?= __('Status:') ?><?= strtoupper(e($x['status'])) ?><?= !empty($x['journal_entry_id']) ? ' · ' . __('Journal posted') : '' ?><?= __(' · Generated') ?> <?= dt_display(now_local()) ?></p>
 </div>
 <div class="btn-group no-print mt">
   <button class="btn btn-dark" onclick="window.print()"><?= __('🖨 Print / Save as PDF') ?></button>

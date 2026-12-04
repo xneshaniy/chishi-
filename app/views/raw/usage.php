@@ -1,5 +1,5 @@
 <?php
-$title = __('Daily Raw Material Usage');
+$title = __('Daily RM Usage');
 
 // totals for today
 $todayKg    = 0.0;
@@ -19,27 +19,29 @@ if (function_exists('db_val')) {
 $summaryFrom = date('Y-m-01');
 $summaryTo   = today();
 $usageMat    = intv(inp('usage_mat'));
+$preProduct  = intv(inp('product_id')); // preselect when opened from a report row's Edit action
+$canCancel   = is_owner_or_admin();
 $summaryFrom = inp('summary_from', $summaryFrom);
 $summaryTo   = inp('summary_to',   $summaryTo);
 
-$rptWhere  = ["rdu.usage_date BETWEEN ? AND ?"]; $rptParams = [$summaryFrom, $summaryTo];
+$rptWhere  = ["rdu.usage_date BETWEEN ? AND ?", "rdu.status = 'posted'"]; $rptParams = [$summaryFrom, $summaryTo];
 if ($usageMat > 0) { $rptWhere[] = "rdu.product_id = ?"; $rptParams[] = $usageMat; }
-$summary = db_all("SELECT rdu.usage_date, p.name AS product_name, p.sku,
-                          COALESCE(SUM(CASE WHEN rdu.status='posted' THEN rdu.qty_kg ELSE 0 END),0) AS total_kg,
-                          COUNT(*) AS entries
-                   FROM rm_daily_usage rdu
-                   JOIN products p ON p.id = rdu.product_id
-                   WHERE " . implode(' AND ', $rptWhere) . "
-                   GROUP BY rdu.usage_date, rdu.product_id
-                   ORDER BY rdu.usage_date DESC, total_kg DESC", $rptParams);
+$summary = db_all("SELECT rdu.usage_date, rdu.product_id, p.name AS product_name, p.sku,
+                           COALESCE(SUM(rdu.qty_kg),0) AS total_kg,
+                           COUNT(*) AS entries
+                    FROM rm_daily_usage rdu
+                    JOIN products p ON p.id = rdu.product_id
+                    WHERE " . implode(' AND ', $rptWhere) . "
+                    GROUP BY rdu.usage_date, rdu.product_id
+                    ORDER BY rdu.usage_date DESC, total_kg DESC", $rptParams);
 $rptTotalKg = array_sum(array_column($summary, 'total_kg'));
 ?>
 
 <!-- ═══════════ PAGE HERO ═══════════ -->
 <div class="simple-hero no-print" style="padding:14px 20px 0;margin-bottom:0">
   <div class="greet">
-    <span style="font-size:22px;font-weight:800">📋 <?= __('ڈیلی را مٹیریل یوز') ?></span><br>
-    <small><?= __('روزانہ کا را مٹیریل ایڈ کریں — اسٹاک خودبخود کم ہوگا') ?></small>
+    <span style="font-size:22px;font-weight:800">📋 <?= __('Daily RM Usage') ?></span><br>
+    <small><?= __('Add daily raw material usage — stock is deducted automatically') ?></small>
   </div>
   <div class="no-print" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
     <a class="btn btn-outline" href="<?= e(url('inventory/raw-usage/report', ['from'=>date('Y-m-01'), 'to'=>today()])) ?>">📊 <?= __('Full Report') ?></a>
@@ -48,20 +50,28 @@ $rptTotalKg = array_sum(array_column($summary, 'total_kg'));
   </div>
 </div>
 
+<!-- ═══════════ CONSISTENT RAW-MATERIAL TABS ═══════════ -->
+<nav class="tabs-bar no-print" aria-label="<?= e(__('Raw Material tabs')) ?>">
+  <a href="<?= e(url('purchase/raw', ['tab'=>'purchases'])) ?>">📦 <?= __('Purchases') ?></a>
+  <a href="<?= e(url('purchase/raw-suppliers')) ?>">👥 <?= __('Suppliers & Products') ?></a>
+  <a class="on" href="<?= e(url('inventory/raw-usage')) ?>">📋 <?= __('Daily RM Usage') ?></a>
+  <a href="<?= e(url('warehouse')) ?>">🏬 <?= __('Warehouse') ?> →</a>
+</nav>
+
 <!-- ═══════════ SUMMARY CHIPS ═══════════ -->
-<div class="stat-strip no-print" style="grid-template-columns:repeat(auto-fill,minmax(170px,1fr));margin:14px 0 0">
+<div class="stat-strip no-print" style="margin:14px 0 0">
   <div class="stat-chip" style="border-color:#a5f3fc">
-    <div class="sc-lbl">📅 <?= e($date) ?> <?= __('کا کل یوز') ?></div>
+    <div class="sc-lbl">📅 <?= e($date) ?> <?= __('total usage') ?></div>
     <div class="sc-val" style="color:#0e7490"><?= number_format($todayKg, 2) ?> <span class="muted" style="font-size:12px">KG</span></div>
-    <div class="sc-sub"><?= $todayCount ?> <?= __('انٹریز') ?></div>
+    <div class="sc-sub"><?= $todayCount ?> <?= __('entries') ?></div>
   </div>
   <div class="stat-chip" style="border-color:#bbf7d0">
-    <div class="sc-lbl">📆 <?= __('اس مہینے کا کل') ?></div>
+    <div class="sc-lbl">📆 <?= __('Month total') ?></div>
     <div class="sc-val" style="color:#166534"><?= number_format($monthKg, 2) ?> <span class="muted" style="font-size:12px">KG</span></div>
     <div class="sc-sub"><?= date('F Y') ?></div>
   </div>
   <div class="stat-chip" style="border-color:#fde68a">
-    <div class="sc-lbl">🏭 <?= __('کل مواد') ?></div>
+    <div class="sc-lbl">🏭 <?= __('Total materials') ?></div>
     <div class="sc-val" style="color:#92400e"><?= count($products) ?></div>
     <div class="sc-sub"><?= __('Raw / Packaging') ?></div>
   </div>
@@ -70,38 +80,76 @@ $rptTotalKg = array_sum(array_column($summary, 'total_kg'));
 <!-- ═══════════ DATE PICKER TOOLBAR ═══════════ -->
 <form method="get" class="toolbar no-print" style="margin-top:12px">
   <input type="hidden" name="r" value="inventory/raw-usage">
-  <label class="muted"><?= __('تاریخ') ?></label>
-  <input type="date" name="date" value="<?= e($date) ?>" class="form-control" onchange="this.form.submit()">
-  <button class="btn btn-primary" type="submit"><?= __('دیکھیں') ?> →</button>
-  <a class="btn btn-outline" href="<?= e(url('inventory/raw-usage')) ?>"><?= __('آج') ?></a>
+  <label class="muted"><?= __('Date') ?></label>
+  <input type="date" name="date" value="<?= e($date) ?>" class="f" onchange="this.form.submit()">
+  <button class="btn btn-primary" type="submit"><?= __('View') ?> →</button>
+  <a class="btn btn-outline" href="<?= e(url('inventory/raw-usage')) ?>"><?= __('Today') ?></a>
 </form>
 
 <!-- ═══════════ MAIN GRID: FORM + ENTRIES ═══════════ -->
-<div style="display:grid;grid-template-columns:minmax(300px,420px) 1fr;gap:18px;align-items:start;margin-top:4px;flex-wrap:wrap">
+<div class="split-2" style="align-items:start;margin-top:4px">
 
   <!-- ───── ADD ENTRY FORM ───── -->
   <?php if (Auth::can('rm.usage')): ?>
-  <div class="card" style="border:2px solid #bae6fd;border-radius:12px;padding:20px;background:#f0f9ff;position:sticky;top:70px">
-    <h3 style="margin:0 0 14px;font-size:16px;font-weight:800">➕ <?= __('یوز ایڈ کریں') ?></h3>
-    <form method="post" action="<?= e(url('inventory/raw-usage')) ?>" id="usageForm">
+  <style>
+  /* Scoped styles for the Add Usage Entry card */
+  .usage-entry-card{position:sticky;top:70px;padding:0;overflow:hidden;border-color:#bae6fd}
+  .usage-entry-head{padding:14px 18px;background:linear-gradient(135deg,var(--brand-dark),var(--brand-light));color:#fff}
+  .usage-entry-head h2{margin:0;border:0;padding:0;font-size:15px;color:#fff}
+  .usage-entry-head p{margin:4px 0 0;font-size:11.5px;color:#cfe6d4}
+  .usage-entry-body{padding:16px 18px}
+  .usage-sec-title{font-size:10.5px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);margin:14px 0 8px;display:flex;align-items:center;gap:6px}
+  .usage-sec-title:first-child{margin-top:0}
+  .qty-convert{display:grid;grid-template-columns:1fr 26px 1fr;gap:8px;align-items:end}
+  .qty-convert .eq{display:flex;align-items:center;justify-content:center;height:38px;font-weight:800;color:var(--brand);font-size:15px}
+  .qty-hint{font-size:10.5px;color:var(--muted);margin-top:6px}
+  .balance-preview{margin-top:16px;background:linear-gradient(135deg,#fffbeb,#fff7ed);border:1px solid #fcd9a4;border-radius:10px;padding:11px 14px;display:none}
+  .balance-preview .bp-label{font-size:10.5px;font-weight:800;color:#92400e;letter-spacing:.04em;text-transform:uppercase}
+  .balance-preview .bp-row{display:flex;align-items:center;gap:10px;margin-top:6px;flex-wrap:wrap}
+  .balance-preview .bp-cur{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+  .balance-preview .bp-arrow{font-size:16px;color:#d3a03c;font-weight:800}
+  .balance-preview .bp-after{font-size:19px;font-weight:800;color:#0e7490;font-variant-numeric:tabular-nums}
+  .balance-preview.over .bp-after{color:var(--red)}
+  .balance-preview.over{border-color:#fca5a5;background:linear-gradient(135deg,#fef2f2,#fff1f2)}
+  .usage-save{margin-top:16px;font-size:14px;padding:11px}
+  .usage-foot{font-size:10.5px;color:var(--muted);margin:9px 0 0;text-align:center}
+  @media (max-width:900px){.usage-entry-card{position:static}}
+  </style>
+  <div class="panel usage-entry-card">
+    <div class="usage-entry-head">
+      <h2>➕ <?= __('Add Usage Entry') ?></h2>
+      <p><?= __('Add daily raw material usage — stock is deducted automatically') ?></p>
+    </div>
+    <form method="post" action="<?= e(url('inventory/raw-usage')) ?>" id="usageForm" class="usage-entry-body">
       <?= csrf_field() ?>
       <input type="hidden" name="date" value="<?= e($date) ?>">
 
-      <label class="form-label"><?= __('را مٹیریل') ?> <span style="color:red">*</span></label>
-      <select name="product_id" id="productId" class="form-control mb-2" required>
-        <option value="">— <?= __('منتخب کریں') ?> —</option>
+      <div class="usage-sec-title">🏭 <?= __('Raw Material') ?></div>
+      <select name="product_id" id="productId" class="f" required>
+        <option value="">— <?= __('Select') ?> —</option>
         <?php foreach ($products as $prd): ?>
-        <option value="<?= (int)$prd['id'] ?>"><?= e($prd['name']) ?> <small>(<?= e($prd['sku']) ?>)</small></option>
+        <option value="<?= (int)$prd['id'] ?>" <?= (int)$prd['id'] === $preProduct ? 'selected' : '' ?>><?= e($prd['name']) ?> (<?= e($prd['sku']) ?>)</option>
         <?php endforeach; ?>
       </select>
 
-      <label class="form-label"><?= __('Quantity (KG)') ?> <span style="color:red">*</span></label>
-      <input type="number" name="qty_kg" id="qtyKg" min="0.001" step="0.001"
-             placeholder="<?= e(__('مثلاً: 250.000')) ?>" class="form-control mb-2" required autocomplete="off">
+      <div class="usage-sec-title">⚖️ <?= __('Quantity (KG)') ?></div>
+      <div class="qty-convert">
+        <div>
+          <label class="f"><?= __('Bags (1 Bag = 60 KG)') ?></label>
+          <input type="number" id="qtyBags" min="0" step="0.001" placeholder="0.000" class="f" autocomplete="off">
+        </div>
+        <div class="eq">=</div>
+        <div>
+          <label class="f"><?= __('Quantity (KG)') ?> <span class="req">*</span></label>
+          <input type="number" name="qty_kg" id="qtyKg" min="0.001" step="0.001"
+                 placeholder="<?= e(__('e.g. 250.000')) ?>" class="f" required autocomplete="off">
+        </div>
+      </div>
+      <div class="qty-hint">1 Bag = 60 KG · <?= __('Bags and KG fields stay in sync') ?></div>
 
-      <label class="form-label"><?= __('گودام') ?> <span style="color:red">*</span></label>
-      <select name="warehouse_id" id="warehouseId" class="form-control mb-2" required>
-        <option value="">— <?= __('منتخب کریں') ?> —</option>
+      <div class="usage-sec-title">🏬 <?= __('Warehouse') ?></div>
+      <select name="warehouse_id" id="warehouseId" class="f" required>
+        <option value="">— <?= __('Select') ?> —</option>
         <?php foreach ($warehouses as $wh): ?>
         <option value="<?= (int)$wh['id'] ?>"
                 data-bal="<?= number_format((float)($wh['balance'] ?? 0), 3) ?>"
@@ -114,21 +162,24 @@ $rptTotalKg = array_sum(array_column($summary, 'total_kg'));
         <?php endforeach; ?>
       </select>
 
-      <label class="form-label"><?= __('Note') ?></label>
-      <input type="text" name="note" class="form-control mb-3"
-             placeholder="<?= e(__('پروڈکشن نوٹ… (اختیاری)')) ?>">
+      <div class="usage-sec-title">📝 <?= __('Note') ?></div>
+      <input type="text" name="note" class="f" placeholder="<?= e(__('Production note… (optional)')) ?>">
 
       <!-- Live balance preview -->
-      <div id="balanceChip" style="background:#fff;border:1px solid #e8a13a;border-radius:8px;padding:10px 14px;margin-bottom:14px;display:none">
-        <div style="font-size:11px;color:#92400e;font-weight:600"><?= __('اسٹاک → اس انٹری کے بعد') ?></div>
-        <div id="balancePreview" style="font-size:17px;font-weight:800;color:#0e7490">—</div>
+      <div id="balanceChip" class="balance-preview">
+        <div class="bp-label">📦 <?= __('Stock → after this entry') ?></div>
+        <div class="bp-row">
+          <span class="bp-cur" id="balanceBefore">—</span>
+          <span class="bp-arrow">→</span>
+          <span class="bp-after" id="balancePreview">—</span>
+        </div>
       </div>
 
-      <button class="btn btn-primary" type="submit" style="width:100%;font-size:15px;padding:10px">
-        💾 <?= __('محفوظ کریں (اسٹاک کٹے گا)') ?>
+      <button class="btn btn-primary usage-save" type="submit" style="width:100%">
+        💾 <?= __('Save (stock will be deducted)') ?>
       </button>
-      <p style="font-size:11px;color:#64748b;margin:8px 0 0;text-align:center">
-        <?= __('ایک ہی دن میں ایک ہی مواد دوبارہ ایڈ کریں تو اپڈیٹ ہوگا') ?>
+      <p class="usage-foot">
+        <?= __('Adding the same material again on the same day will update the entry') ?>
       </p>
     </form>
   </div>
@@ -136,62 +187,63 @@ $rptTotalKg = array_sum(array_column($summary, 'total_kg'));
 
   <!-- ───── TODAY'S ENTRIES TABLE ───── -->
   <div>
-    <div class="card" style="border-radius:12px;overflow:hidden;border:1px solid #e2e8f0">
-      <div style="padding:14px 16px;background:#f8fafc;border-bottom:1px solid #e2e8f0;display:flex;align-items:center;justify-content:space-between">
+    <div class="panel" style="padding:0;overflow:hidden">
+      <div style="padding:14px 16px;background:#f8fafc;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
         <h3 style="margin:0;font-size:15px;font-weight:700">
-          📋 <?= sprintf(__('%s کی یوز انٹریز'), '<strong>' . e($date) . '</strong>') ?>
+          📋 <?= sprintf(__('%s usage entries'), '<strong>' . e($date) . '</strong>') ?>
         </h3>
         <?php if ($todayCount > 0): ?>
-        <span style="background:#dcfce7;color:#166534;padding:3px 10px;border-radius:20px;font-size:12px;font-weight:700">
-          <?= number_format($todayKg, 2) ?> KG <?= __('کل') ?>
-        </span>
+        <span class="badge green"><?= number_format($todayKg, 2) ?> KG <?= __('Total') ?></span>
         <?php endif; ?>
       </div>
 
       <?php if (empty($entries)): ?>
       <div style="padding:36px;text-align:center;color:#94a3b8">
         <div style="font-size:36px;margin-bottom:8px">📭</div>
-        <?= __('اس تاریخ کی کوئی انٹری نہیں۔') ?>
+        <?= __('No entries for this date.') ?>
       </div>
       <?php else: ?>
       <div style="overflow-x:auto">
-        <table class="data-table" style="margin:0">
+        <table class="tbl" style="margin:0">
           <thead>
             <tr>
               <th>#</th>
-              <th><?= __('را مٹیریل') ?></th>
+              <th><?= __('Raw Material') ?></th>
               <th style="text-align:right"><?= __('KG') ?></th>
-              <th><?= __('گودام') ?></th>
-              <th><?= __('نوٹ') ?></th>
-              <th><?= __('ریکارڈ کرنے والا') ?></th>
-              <th><?= __('اسٹیٹس') ?></th>
-              <?php if (is_owner_or_admin()): ?><th class="no-print"><?= __('کینسل') ?></th><?php endif; ?>
+              <th><?= __('Warehouse') ?></th>
+              <th><?= __('Note') ?></th>
+              <th><?= __('Recorded By') ?></th>
+              <th><?= __('Status') ?></th>
+              <?php if (is_owner_or_admin()): ?><th class="no-print"><?= __('Cancel') ?></th><?php endif; ?>
             </tr>
           </thead>
           <tbody>
             <?php foreach ($entries as $ent): ?>
             <?php $cancelled = $ent['status'] !== 'posted'; ?>
-            <tr style="<?= $cancelled ? 'opacity:.45;' : '' ?>">
+            <tr style="<?= $cancelled ? 'opacity:.55;' : '' ?>">
               <td style="color:#94a3b8"><?= (int)$ent['id'] ?></td>
               <td>
                 <strong><?= e($ent['product_name']) ?></strong>
                 <div style="font-size:11px;color:#94a3b8"><?= e($ent['sku']) ?></div>
               </td>
               <td style="text-align:right;font-weight:700;font-size:15px;color:<?= $cancelled ? '#94a3b8' : '#0e7490' ?>">
-                <?= number_format((float)$ent['qty_kg'], 3) ?>
-                <?php if ($cancelled): ?><s><?php endif; ?>
+                <?php if ($cancelled): ?>
+                  <s><?= number_format((float)$ent['qty_kg'], 3) ?></s>
+                <?php else: ?>
+                  <?= number_format((float)$ent['qty_kg'], 3) ?>
+                <?php endif; ?>
               </td>
               <td style="font-size:12px;color:#64748b"><?= e($ent['warehouse_name'] ?? '—') ?></td>
               <td style="color:#64748b;font-size:13px"><?= e($ent['note'] ?? '—') ?></td>
               <td style="font-size:12px"><?= e($ent['recorded_by_username'] ?? '—') ?></td>
               <td>
                 <?php if ($cancelled): ?>
-                  <span style="color:#ef4444;font-size:11px;font-weight:700">❌ <?= __('کینسل') ?></span>
+                  <span class="badge red">✕ <?= __('Cancelled') ?></span>
                   <?php if (!empty($ent['cancel_reason'])): ?>
                   <div style="font-size:10px;color:#94a3b8"><?= e($ent['cancel_reason']) ?></div>
                   <?php endif; ?>
                 <?php else: ?>
-                  <span style="color:#22c55e;font-weight:700;font-size:12px">✅ پوسٹڈ</span>
+                  <span class="badge green">✓ <?= __('Posted') ?></span>
                 <?php endif; ?>
               </td>
               <?php if (is_owner_or_admin()): ?>
@@ -203,15 +255,15 @@ $rptTotalKg = array_sum(array_column($summary, 'total_kg'));
                   <form method="post" action="<?= e(url('inventory/raw-usage/cancel')) ?>">
                     <?= csrf_field() ?>
                     <input type="hidden" name="id" value="<?= (int)$ent['id'] ?>">
-                    <p style="font-weight:700;margin:0 0 8px">⚠️ <?= __('کیا واقعی کینسل کرنا ہے؟') ?></p>
+                    <p style="font-weight:700;margin:0 0 8px">⚠️ <?= __('Cancel this entry?') ?></p>
                     <p style="font-size:13px;color:#64748b;margin:0 0 10px">
                       <strong><?= e($ent['product_name']) ?></strong> — <?= number_format((float)$ent['qty_kg'],3) ?> KG
                     </p>
-                    <label class="form-label"><?= __('وجہ (ضروری)') ?></label>
-                    <input type="text" name="reason" class="form-control mb-2" required placeholder="<?= e(__('وجہ لکھیں…')) ?>">
+                    <label class="f"><?= __('Reason (required)') ?></label>
+                    <input type="text" name="reason" class="f" required placeholder="<?= e(__('Enter reason…')) ?>">
                     <div style="display:flex;gap:8px;justify-content:flex-end">
-                      <button type="button" class="btn btn-outline" onclick="this.closest('dialog').close()"><?= __('واپس') ?></button>
-                      <button type="submit" class="btn btn-danger">🗑 <?= __('کینسل کریں') ?></button>
+                      <button type="button" class="btn btn-outline" onclick="this.closest('dialog').close()"><?= __('Back') ?></button>
+                      <button type="submit" class="btn btn-danger">🗑 <?= __('Cancel Entry') ?></button>
                     </div>
                   </form>
                 </dialog>
@@ -223,7 +275,7 @@ $rptTotalKg = array_sum(array_column($summary, 'total_kg'));
           </tbody>
           <tfoot>
             <tr style="background:#f1f5f9;font-weight:700">
-              <td colspan="2"><?= __('کل') ?></td>
+              <td colspan="2"><?= __('Total') ?></td>
               <td style="text-align:right;color:#0e7490"><?= number_format($todayKg, 3) ?> KG</td>
               <td colspan="<?= is_owner_or_admin() ? 5 : 4 ?>"></td>
             </tr>
@@ -237,47 +289,48 @@ $rptTotalKg = array_sum(array_column($summary, 'total_kg'));
 </div><!-- /main grid -->
 
 <!-- ═══════════ DATE-RANGE SUMMARY REPORT ═══════════ -->
-<div class="card no-print" style="margin-top:20px;border-radius:12px;overflow:hidden;border:1px solid #e2e8f0">
-  <div style="padding:14px 16px;background:#f8fafc;border-bottom:1px solid #e2e8f0;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px">
+<div class="panel no-print" style="margin-top:20px;padding:0;overflow:hidden">
+  <div style="padding:14px 16px;background:#f8fafc;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px">
     <h3 style="margin:0;font-size:15px;font-weight:700">📊 <?= __('Date-Range Report') ?></h3>
     <form method="get" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
       <input type="hidden" name="r" value="inventory/raw-usage">
       <input type="hidden" name="date" value="<?= e($date) ?>">
-      <label class="muted" style="font-size:12px"><?= __('سے') ?></label>
-      <input type="date" name="summary_from" value="<?= e($summaryFrom) ?>" class="form-control" style="width:145px">
-      <label class="muted" style="font-size:12px"><?= __('تک') ?></label>
-      <input type="date" name="summary_to"   value="<?= e($summaryTo) ?>"   class="form-control" style="width:145px">
-      <select name="usage_mat" class="form-control" style="width:175px">
-        <option value="">— <?= __('سب مواد') ?> —</option>
+      <label class="muted" style="font-size:12px"><?= __('From') ?></label>
+      <input type="date" name="summary_from" value="<?= e($summaryFrom) ?>" class="f" style="width:145px">
+      <label class="muted" style="font-size:12px"><?= __('To') ?></label>
+      <input type="date" name="summary_to"   value="<?= e($summaryTo) ?>"   class="f" style="width:145px">
+      <select name="usage_mat" class="f" style="width:175px">
+        <option value="">— <?= __('All materials') ?> —</option>
         <?php foreach ($products as $prd): ?>
         <option value="<?= (int)$prd['id'] ?>" <?= (int)$usageMat===(int)$prd['id'] ? 'selected' : '' ?>><?= e($prd['name']) ?></option>
         <?php endforeach; ?>
       </select>
-      <button type="submit" class="btn btn-primary btn-sm">📊 <?= __('رپورٹ') ?></button>
-      <a class="btn btn-outline btn-sm" href="<?= e(url('inventory/raw-usage', ['date'=>$date])) ?>"><?= __('ریسیٹ') ?></a>
+      <button type="submit" class="btn btn-primary btn-sm">📊 <?= __('Report') ?></button>
+      <a class="btn btn-outline btn-sm" href="<?= e(url('inventory/raw-usage', ['date'=>$date])) ?>"><?= __('Reset') ?></a>
     </form>
   </div>
 
   <?php if (!empty($summary)): ?>
   <!-- summary totals row -->
-  <div style="display:flex;gap:12px;padding:10px 16px;background:#fafafa;border-bottom:1px solid #e2e8f0;flex-wrap:wrap">
-    <div style="font-size:13px"><span class="muted"><?= __('کل KG:') ?></span> <strong style="color:#0e7490"><?= number_format($rptTotalKg,2) ?> KG</strong></div>
-    <div style="font-size:13px"><span class="muted"><?= __('مواد:') ?></span> <strong><?= count(array_unique(array_column($summary,'sku'))) ?></strong></div>
-    <div style="font-size:13px"><span class="muted"><?= __('دن:') ?></span> <strong><?= count(array_unique(array_column($summary,'usage_date'))) ?></strong></div>
+  <div style="display:flex;gap:12px;padding:10px 16px;background:#fafafa;border-bottom:1px solid var(--line);flex-wrap:wrap">
+    <div style="font-size:13px"><span class="muted"><?= __('Total KG:') ?></span> <strong style="color:#0e7490"><?= number_format($rptTotalKg,2) ?> KG</strong></div>
+    <div style="font-size:13px"><span class="muted"><?= __('Materials:') ?></span> <strong><?= count(array_unique(array_column($summary,'sku'))) ?></strong></div>
+    <div style="font-size:13px"><span class="muted"><?= __('Days:') ?></span> <strong><?= count(array_unique(array_column($summary,'usage_date'))) ?></strong></div>
   </div>
   <div style="overflow-x:auto">
-    <table class="data-table" style="margin:0">
+    <table class="tbl" style="margin:0">
       <thead>
         <tr>
-          <th><?= __('تاریخ') ?></th>
-          <th><?= __('را مٹیریل') ?></th>
+          <th><?= __('Date') ?></th>
+          <th><?= __('Raw Material') ?></th>
           <th><?= __('SKU') ?></th>
-          <th style="text-align:right"><?= __('کل KG') ?></th>
-          <th style="text-align:right"><?= __('انٹریز') ?></th>
+          <th style="text-align:right"><?= __('Total KG') ?></th>
+          <th style="text-align:right"><?= __('entries') ?></th>
+          <th class="no-print"><?= __('Actions') ?></th>
         </tr>
       </thead>
       <tbody>
-        <?php $prevDt=''; foreach ($summary as $sr): ?>
+        <?php $prevDt=''; $ri = 0; foreach ($summary as $sr): $ri++; ?>
         <tr>
           <td>
             <?php if ($sr['usage_date'] !== $prevDt): ?>
@@ -289,26 +342,68 @@ $rptTotalKg = array_sum(array_column($summary, 'total_kg'));
           <td><code style="font-size:11px"><?= e($sr['sku']) ?></code></td>
           <td style="text-align:right;font-weight:700;color:#0e7490"><?= number_format((float)$sr['total_kg'],3) ?></td>
           <td style="text-align:right;color:#64748b"><?= (int)$sr['entries'] ?></td>
+          <td class="no-print" style="white-space:nowrap">
+            <a class="btn btn-outline btn-sm" href="<?= e(url('inventory/raw-usage', ['date'=>$sr['usage_date'], 'product_id'=>(int)$sr['product_id']])) ?>">✎ <?= __('Edit') ?></a>
+            <?php if ($canCancel): ?>
+            <button type="button" class="btn btn-danger btn-sm" onclick="document.getElementById('rgdlg<?= $ri ?>').showModal()">🗑 <?= __('Delete') ?></button>
+            <dialog id="rgdlg<?= $ri ?>" style="border-radius:10px;border:1px solid #fca5a5;padding:20px;min-width:320px">
+              <form method="post" action="<?= e(url('inventory/raw-usage/cancel-group')) ?>">
+                <?= csrf_field() ?>
+                <input type="hidden" name="date" value="<?= e($sr['usage_date']) ?>">
+                <input type="hidden" name="product_id" value="<?= (int)$sr['product_id'] ?>">
+                <p style="font-weight:700;margin:0 0 8px">⚠️ <?= __('Delete this report row?') ?></p>
+                <p style="font-size:13px;color:#64748b;margin:0 0 12px">
+                  <strong><?= e($sr['product_name']) ?></strong> — <?= e($sr['usage_date']) ?> —
+                  <?= number_format((float)$sr['total_kg'],3) ?> KG (<?= (int)$sr['entries'] ?> <?= __('entries') ?>)
+                </p>
+                <label class="f"><?= __('Reason (required)') ?></label>
+                <input class="f" name="reason" required placeholder="<?= e(__('Enter reason…')) ?>" style="margin-bottom:14px">
+                <div style="display:flex;gap:8px;justify-content:flex-end">
+                  <button type="button" class="btn btn-outline" onclick="this.closest('dialog').close()"><?= __('Back') ?></button>
+                  <button type="submit" class="btn btn-danger">🗑 <?= __('Delete') ?></button>
+                </div>
+              </form>
+            </dialog>
+            <?php endif; ?>
+          </td>
         </tr>
         <?php endforeach; ?>
       </tbody>
       <tfoot>
         <tr style="background:#f1f5f9;font-weight:700">
-          <td colspan="3"><?= __('مجموعہ') ?></td>
+          <td colspan="3"><?= __('Grand Total') ?></td>
           <td style="text-align:right;color:#0e7490"><?= number_format($rptTotalKg,3) ?></td>
           <td style="text-align:right"><?= array_sum(array_column($summary,'entries')) ?></td>
+          <td class="no-print"></td>
         </tr>
       </tfoot>
     </table>
   </div>
   <?php else: ?>
-  <div style="padding:28px;text-align:center;color:#94a3b8"><?= __('اس رینج میں کوئی ڈیٹا نہیں۔') ?></div>
+  <div style="padding:28px;text-align:center;color:#94a3b8"><?= __('No data in this range.') ?></div>
   <?php endif; ?>
 </div>
 
-<!-- ═══════════ JS: live balance preview ═══════════ -->
+<!-- ═══════════ JS: bags ↔ KG sync + live balance preview ═══════════ -->
 <script>
 (function () {
+  /* Bags (60 KG each) <-> KG two-way sync */
+  var bags = document.getElementById('qtyBags');
+  var kg = document.getElementById('qtyKg');
+  if (bags && kg) {
+    bags.addEventListener('input', function () {
+      var v = parseFloat(this.value) || 0;
+      kg.value = v > 0 ? (v * 60).toFixed(3) : '';
+      kg.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    kg.addEventListener('input', function (e) {
+      if (e.isTrusted) {
+        var v = parseFloat(this.value) || 0;
+        bags.value = v > 0 ? (v / 60).toFixed(3) : '';
+      }
+    });
+  }
+
   var balances = {};
   document.querySelectorAll('#warehouseId option[data-bal]').forEach(function(o){
     balances[o.value] = parseFloat(o.getAttribute('data-bal')) || 0;
@@ -316,17 +411,18 @@ $rptTotalKg = array_sum(array_column($summary, 'total_kg'));
   var wh = document.getElementById('warehouseId');
   var qty = document.getElementById('qtyKg');
   var chip = document.getElementById('balanceChip');
+  var before = document.getElementById('balanceBefore');
   var preview = document.getElementById('balancePreview');
-  if (!wh || !qty) return;
+  if (!wh || !qty || !chip) return;
   function refresh() {
     var bal = balances[wh.value];
     var used = parseFloat(qty.value) || 0;
     if (isNaN(bal) || wh.value === '') { chip.style.display='none'; return; }
     chip.style.display='block';
     var remaining = bal - used;
-    preview.textContent = bal.toFixed(3) + ' KG  →  ' + remaining.toFixed(3) + ' KG';
-    preview.style.color = remaining < 0 ? '#dc2626' : '#0e7490';
-    chip.style.borderColor = remaining < 0 ? '#fca5a5' : '#fde68a';
+    before.textContent = bal.toFixed(3) + ' KG';
+    preview.textContent = remaining.toFixed(3) + ' KG';
+    chip.classList.toggle('over', remaining < 0);
   }
   wh.addEventListener('change', refresh);
   qty.addEventListener('input', refresh);

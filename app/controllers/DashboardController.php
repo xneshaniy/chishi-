@@ -108,6 +108,11 @@ final class DashboardController {
             " . ($smFilter ? 'AND i.salesman_id = ' . (int)$mySm . ' ' : '') . "
             ORDER BY i.due_date ASC LIMIT 10", [$today]);
 
+        // Pending work submitted today is not posted yet, but it must be visible on the
+        // live summary. Otherwise the Owner sees zeroes after a Manager submits a
+        // production/receipt/collection request and assumes nothing was entered.
+        $pendingToday = self::pendingTodaySummary($today);
+
         // Real-time alerts — evaluated on dashboard load, deduped per record per day
         try { Notifications::checkLowStock(); } catch (Throwable $e) { error_log('low stock notify: ' . $e->getMessage()); }
         try { Notifications::checkOutOfStock(); } catch (Throwable $e) { error_log('out of stock notify: ' . $e->getMessage()); }
@@ -117,6 +122,70 @@ final class DashboardController {
 
         // Low stock shown only to stock/sales roles, AR etc to finance roles — keep dashboard role-agnostic but simple
         $title = 'Dashboard';
-        view('dashboard/index', compact('today','salesToday','salesCountToday','todayExpensesAndSalaries','salesMonth','salesYear','invoicesMonth','cashBank','cashTotal','bankTotal','todayIn','todayOut','netCashMovement','receivable','payable','custOpen','supOpen','producedMonth','openOrders','stockValue','lowStock','expensesMonth','pl','cogsMonth','salesmen','collectionsToday','overdue','monthStart','salesmanScope','rmStock','rmValue','rmUsedToday','rmLow','fgStock','fgValue','fgProducedToday','fgIssuedToday','fgLow','mntMonth','mntPending','mntTotal','pendingApprovals','purchasesMonth','salesmanOutstanding','smCount','smStockValue'));
+        view('dashboard/index', compact('today','salesToday','salesCountToday','todayExpensesAndSalaries','salesMonth','salesYear','invoicesMonth','cashBank','cashTotal','bankTotal','todayIn','todayOut','netCashMovement','receivable','payable','custOpen','supOpen','producedMonth','openOrders','stockValue','lowStock','expensesMonth','pl','cogsMonth','salesmen','collectionsToday','overdue','monthStart','salesmanScope','rmStock','rmValue','rmUsedToday','rmLow','fgStock','fgValue','fgProducedToday','fgIssuedToday','fgLow','mntMonth','mntPending','mntTotal','pendingApprovals','purchasesMonth','salesmanOutstanding','smCount','smStockValue','pendingToday'));
+    }
+
+    /** Pending create/edit requests filed today, summarized for the live factory strip. */
+    private static function pendingTodaySummary(string $today): array {
+        $out = [
+            'count' => 0, 'edit_count' => 0, 'amount' => 0.0,
+            'production_packets' => 0.0, 'rm_kg' => 0.0,
+            'receipt_amount' => 0.0, 'collection_amount' => 0.0,
+            'issue_packets' => 0.0, 'loan_amount' => 0.0, 'raw_amount' => 0.0,
+        ];
+        try {
+            $rows = db_all("SELECT request_type, payload, amount FROM create_change_requests
+                            WHERE status = 'pending' AND date(requested_at) = ?", [$today]);
+            foreach ($rows as $row) {
+                $out['count']++;
+                $type = (string)$row['request_type'];
+                $amount = (float)$row['amount'];
+                $out['amount'] += $amount;
+                $payload = json_decode((string)$row['payload'], true);
+                $payload = is_array($payload) ? $payload : [];
+
+                if ($type === 'receipt') {
+                    $out['receipt_amount'] += $amount;
+                } elseif ($type === 'salesman_collection') {
+                    $out['collection_amount'] += $amount;
+                } elseif ($type === 'dasti_loan') {
+                    $out['loan_amount'] += $amount;
+                } elseif ($type === 'raw_restock') {
+                    $out['raw_amount'] += $amount;
+                } elseif ($type === 'salesman_issue') {
+                    $out['issue_packets'] += (float)($payload['paid_qty'] ?? 0) + (float)($payload['bonus_qty'] ?? 0);
+                } elseif ($type === 'production') {
+                    foreach ((array)($payload['items']['qty'] ?? []) as $q) $out['production_packets'] += (float)$q;
+
+                    $rmKg = 0.0;
+                    foreach ((array)($payload['rm_items']['qty_kg'] ?? []) as $q) $rmKg += (float)$q;
+                    if ($rmKg <= 0 && (!empty($payload['auto_deduct_bom']) || isset($payload['auto_deduct']))) {
+                        foreach ((array)($payload['items']['product_id'] ?? []) as $i => $pid) {
+                            $pid = (int)$pid;
+                            $q = (float)(($payload['items']['qty'] ?? [])[$i] ?? 0);
+                            if ($pid <= 0 || $q <= 0) continue;
+                            $bom = db_one('SELECT id, output_qty FROM bills_of_materials WHERE product_id = ? AND is_active = 1 LIMIT 1', [$pid]);
+                            if (!$bom) continue;
+                            $ratio = (float)$bom['output_qty'] > 0 ? $q / (float)$bom['output_qty'] : $q;
+                            foreach (db_all('SELECT material_id, qty FROM bom_lines WHERE bom_id = ?', [(int)$bom['id']]) as $line) {
+                                $rmKg += (float)$line['qty'] * $ratio;
+                            }
+                        }
+                    }
+                    $out['rm_kg'] += $rmKg;
+                }
+            }
+        } catch (Throwable $e) {
+            // Older installs may not have the create-queue table yet; the live posted
+            // figures above still work, and the runtime migration adds it on first submit.
+        }
+        try {
+            $out['edit_count'] = (int)db_val("SELECT COUNT(*) FROM edit_change_requests
+                WHERE status = 'pending' AND date(requested_at) = ?", [$today]);
+        } catch (Throwable $e) {}
+        $out['amount'] = round($out['amount'], 2);
+        $out['production_packets'] = round($out['production_packets'], 3);
+        $out['rm_kg'] = round($out['rm_kg'], 3);
+        return $out;
     }
 }

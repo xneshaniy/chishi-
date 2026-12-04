@@ -65,6 +65,7 @@ if (!function_exists('erp_icon')) {
                 'approval' => '<circle cx="12" cy="12" r="9"/><path d="M8.5 12l2.4 2.4 4.6-5"/>',
                 'backup' => '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v5h10V4"/><circle cx="12" cy="14.5" r="3"/>',
                 'folder' => '<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>',
+                'mobile' => '<rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 18h.01"/>',
             ];
             $icons = $p;
         }
@@ -106,11 +107,16 @@ $nav = [
     'production/report' => ['production.view', __('Production Reports'), 'reports'],
 
     // 5. Sales & Distribution
-    '__section:sales' => [__('Sales'), 'invoice'],
+    '__section:sales' => [__('Sales & Distribution'), 'invoice'],
+    'salesmen' => ['salesmen.view', __('Salesman'), 'salesman'],
+    'customers' => ['customers.view', __('Customers'), 'customer'],
+    'salesmen/goods-issues' => ['salesmen.view', __('Goods Issue Invoices'), 'invoice'],
+    'salesmen/money-collection' => ['salesmen.view', __('Money Collection'), 'receipt'],
+    'salesmen/recovery' => ['salesmen.view', __('Recovery'), 'balance'],
+    'salesmen/expenses' => ['salesmen.view', __('Salesman Expenses Management'), 'expense'],
+    'salesmen/returns' => ['salesmen.view', __('Goods Return'), 'return'],
     'sales/invoices/new' => ['sales.create', __('New Sale'), 'order'],
     'sales/invoices' => ['sales.view', __('Sales Invoices'), 'invoice'],
-    'sales/returns' => ['sales.view', __('Sales Returns'), 'return'],
-    'salesmen' => ['salesmen.view', __('Salesman Profiles'), 'salesman'],
 
     // 6. Employees & Staff
     '__section:employees' => [__('Employees'), 'employee'],
@@ -119,6 +125,7 @@ $nav = [
     'attendance/history' => ['attendance.mark', __('Attendance History'), 'attendance'],
     'salary' => ['employees.view', __('Salary Setup'), 'payroll'],
     'payroll' => ['payroll.generate', __('Payroll Run'), 'payroll'],
+    'salary-payments' => ['employees.view', __('Salary Payment Record'), 'payroll'],
     'advances' => ['advances.request', __('Advances'), 'receipt'],
     'loans' => ['loans.view', __('Employee Loans'), 'loans'],
 
@@ -156,19 +163,36 @@ $nav = [
     'reports/supplier-aging' => ['reports.view', __('Supplier Aging'), 'balance'],
     'reports/expense-summary' => ['reports.view', __('Expense Summary'), 'expense'],
     'reports/day-book' => ['reports.view', __('Day Book'), 'ledger'],
+    'salesmen/reports' => ['salesmen.view', __('Salesman Reports'), 'reports'],
 
     // 11. Payment Approval
     '__section:paymentapproval' => [__('Payment Approval'), 'approval'],
     'admin/approvals' => ['approvals.decide', __('Payment Approval'), 'approval'],
     'management/approvals' => ['approvals.view', __('Payment Approval'), 'approval'],
+    'admin/changes' => [null, __('Change History'), 'shield'],
+    'management/changes' => [null, __('Change History'), 'shield'],
 
     // 12. Records (Owner & Admin only)
     '__section:records' => [__('Records'), 'folder'],
     'records' => [null, __('Company Records'), 'folder'],
 
+    // 13. Opening Balances & Previous Records (Owner & Admin only)
+    '__section:openingbalances' => [__('Opening Balances & Previous Records'), 'folder'],
+    'openingbalances' => ['settings.fiscal', __('Opening Balances'), 'folder'],
+    'openingbalances/raw-material' => ['settings.fiscal', __('Raw Material Opening Stock'), 'material'],
+    'openingbalances/finished-goods' => ['settings.fiscal', __('Finished Goods Opening Stock'), 'product'],
+    'openingbalances/cash-bank' => ['settings.fiscal', __('Cash & Bank Opening Balances'), 'bank'],
+    'openingbalances/salesman-accounts' => ['settings.fiscal', __('Salesman Opening Accounts'), 'salesman'],
+    'openingbalances/supplier-balances' => ['settings.fiscal', __('Supplier Opening Balances'), 'supplier'],
+    'openingbalances/employee-balances' => ['settings.fiscal', __('Employee & Labour Opening Balances'), 'employee'],
+    'openingbalances/capital-loans' => ['settings.fiscal', __('Capital, Loans and Liabilities'), 'dollar'],
+    'openingbalances/previous-expenses' => ['settings.fiscal', __('Previous Expenses'), 'history'],
+    'openingbalances/summary' => ['settings.fiscal', __('Opening Balance Summary'), 'chart'],
+
     // 13. Settings
     '__section:more' => [__('Settings'), 'tag'],
     'users' => ['users.view', __('Users & Roles'), 'users'],
+    'admin/offline-sync' => [null, __('Offline GPS & Sync'), 'mobile'],
     'settings/password' => [null, __('Change Password'), 'shield'],
     'audit' => ['audit.view', __('Audit Log'), 'shield'],
     'settings/backup' => ['backup.run', __('Backup & Restore'), 'backup'],
@@ -183,30 +207,58 @@ if ($active === 'dasti' || str_starts_with($active, 'dasti/')) {
     $active = 'warehouse';
 }
 $navSection = null;
+$activeSection = null;
+$activeNavRoute = null;
+$bestMatchLength = -1;
 foreach ($nav as $r => $item) {
-    if (str_starts_with($r, '__section:')) { $navSection = $item[0]; continue; }
-    if ($active === $r || str_starts_with($active, $r . '/')) break;
+    if (str_starts_with($r, '__section:')) { $activeSection = $item[0]; continue; }
+    if (($active === $r || str_starts_with($active, $r . '/')) && strlen($r) > $bestMatchLength) {
+        $navSection = $activeSection;
+        $activeNavRoute = $r;
+        $bestMatchLength = strlen($r);
+    }
 }
 $cssVersion = @filemtime(dirname(__DIR__) . '/assets/css/app.css') ?: time();
+ob_start();
+require $viewFile;
+$viewBody = ob_get_clean();
+$pageTitle = isset($title) && trim((string)$title) !== '' ? __((string)$title) : '';
+if ($pageTitle === '' && !empty($active) && isset($nav[$active][1])) {
+    $pageTitle = (string)$nav[$active][1];
+}
+if ($pageTitle === '' && !empty($_GET['r'])) {
+    $pageTitle = ucwords(str_replace(['/', '-', '_'], [' — ', ' ', ' '], trim((string)$_GET['r'], '/')));
+}
+if ($pageTitle === '') {
+    $pageTitle = (string)cfg('app.name');
+}
 ?><!DOCTYPE html>
 <html lang="<?= e(is_rtl() ? 'ur' : (current_lang() === 'roman' ? 'ur-Latn' : 'en')) ?>" dir="<?= e(is_rtl() ? 'rtl' : 'ltr') ?>">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<base href="<?= e(base_url()) ?>">
 <meta name="theme-color" content="#0e5a34">
-<title><?= e(isset($title) ? __($title) : cfg('app.name')) ?> - <?= e(cfg('app.company')) ?></title>
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="CTC ERP">
+<link rel="manifest" href="<?= asset('manifest.webmanifest') ?>">
+<link rel="apple-touch-icon" href="<?= asset('assets/img/apple-touch-icon.png') ?>">
+<title><?= e($pageTitle) ?> | <?= e(setting('company_name', cfg('app.company'))) ?></title>
 <link rel="icon" href="<?= asset('assets/img/ctc-logo.svg') ?>" type="image/svg+xml">
 <link rel="stylesheet" href="<?= asset('assets/css/app.css') ?>?v=<?= $cssVersion ?>">
 <script>window.ERP_NOTIF = { endpoint: <?= json_encode(url('notifications/unread')) ?>, mark: <?= json_encode(url('notifications/mark')) ?>, csrf: <?= json_encode(csrf_token()) ?>, markAll: <?= json_encode(__('Mark all read')) ?>, empty: <?= json_encode(__('No notifications yet.')) ?>, initialUnreadIds: <?= json_encode($notifUnreadIds) ?> };
 window.ERP_UI = { cancel: <?= json_encode(__('Cancel')) ?>, confirm: <?= json_encode(__('Confirm')) ?>, confirmApproval: <?= json_encode(__('Confirm Approval')) ?>, confirmRejection: <?= json_encode(__('Confirm Rejection')) ?>, pleaseConfirm: <?= json_encode(__('Please Confirm')) ?>, approveQuestion: <?= json_encode(__('Are you sure you want to approve this document?')) ?>, approveWarning: <?= json_encode(__('This document will be posted to the system. This action cannot be undone.')) ?>, confirmApprove: <?= json_encode(__('Confirm & Approve')) ?>, processing: <?= json_encode(__('Processing…')) ?>, docNo: <?= json_encode(__('Document #')) ?>, docType: <?= json_encode(__('Document Type')) ?>, amount: <?= json_encode(__('Amount')) ?>, requester: <?= json_encode(__('Requester')) ?>, noteRequired: <?= json_encode(__('A rejection reason is required.')) ?> };</script>
 <script src="<?= asset('assets/js/erp.js') ?>?v=<?= @filemtime(dirname(__DIR__) . '/assets/js/erp.js') ?: time() ?>"></script>
+<script src="<?= asset('assets/js/offline-sync.js') ?>?v=<?= @filemtime(dirname(__DIR__) . '/assets/js/offline-sync.js') ?: time() ?>" defer></script>
 </head>
-<body>
+<body data-authenticated="1">
 <div class="app">
   <aside class="sidebar no-print" id="sidebar" aria-label="<?= __('Main navigation') ?>">
     <div class="brand">
       <img src="<?= asset('assets/img/ctc-logo.svg') ?>" alt="CTC Logo">
-      <span><small><?= __('Chishti Tobacco Co.') ?></small><b><?= __('JUSTI NUMBER ONE') ?><br><?= __('ERP') ?></b></span>
+      <span><small><?= __('Chishti Tobacco Co.') ?></small><b><?= __('Private Limited Company') ?></b></span>
     </div>
     <nav class="nav" id="sideNav" aria-label="<?= e(__('Main navigation')) ?>">
 <?php
@@ -218,6 +270,8 @@ $visibleRoutes = [];
 $strictRoles = [
     'admin/approvals'      => ['owner', 'admin'],
     'management/approvals' => ['manager'],
+    'admin/changes'        => ['owner', 'admin'],
+    'management/changes'   => ['manager'],
     // Raw material purchase ledger is Owner/Admin-only — managers see stock & usage, never money
     'purchase/raw'           => ['owner', 'admin'],
     'purchase/raw-warehouse' => ['owner', 'admin'],
@@ -229,6 +283,17 @@ $strictRoles = [
     'settings/backup'        => ['owner', 'admin'],
     // Dedicated Records tab is strictly Owner & Admin only!
     'records'                => ['owner', 'admin'],
+    // Opening balances & historical migration: strictly Owner & Admin only
+    'openingbalances'                   => ['owner', 'admin'],
+    'openingbalances/raw-material'      => ['owner', 'admin'],
+    'openingbalances/finished-goods'    => ['owner', 'admin'],
+    'openingbalances/cash-bank'         => ['owner', 'admin'],
+    'openingbalances/salesman-accounts' => ['owner', 'admin'],
+    'openingbalances/supplier-balances' => ['owner', 'admin'],
+    'openingbalances/employee-balances' => ['owner', 'admin'],
+    'openingbalances/capital-loans'     => ['owner', 'admin'],
+    'openingbalances/previous-expenses' => ['owner', 'admin'],
+    'openingbalances/summary'           => ['owner', 'admin'],
 ];
 $myRoles = Auth::roleCodes();
 foreach ($nav as $r => $item) {
@@ -269,7 +334,7 @@ foreach ($navGroups as $gk => $g):
       <div class="nav-group-body" id="<?= e($gid) ?>" role="group" aria-label="<?= e($g['label']) ?>">
 <?php foreach ($g['items'] as [$route, $item]):
     list($navPerm, $label, $icon) = $item;
-    $isActive = $active === $route || str_starts_with($active, $route . '/');
+    $isActive = $activeNavRoute === $route;
 ?>
         <a href="<?= e(url($route)) ?>" class="<?= $isActive ? 'active' : '' ?>"<?= $isActive ? ' aria-current="page"' : '' ?>>
           <span class="ic"><?= erp_icon($icon) ?></span><?= e($label) ?></a>
@@ -278,9 +343,20 @@ foreach ($navGroups as $gk => $g):
     </section>
 <?php endforeach; ?>
     </nav>
+    <div class="sidebar-tools no-print">
+      <div class="sidebar-lang" role="group" aria-label="<?= e(__('Language')) ?>">
+        <a href="<?= e(url($active, ['lang' => 'en'])) ?>" class="<?= current_lang() === 'en' ? 'on' : '' ?>">EN</a>
+        <a href="<?= e(url($active, ['lang' => 'roman'])) ?>" class="<?= current_lang() === 'roman' ? 'on' : '' ?>">Roman</a>
+        <a href="<?= e(url($active, ['lang' => 'ur'])) ?>" class="<?= current_lang() === 'ur' ? 'on' : '' ?>">اردو</a>
+      </div>
+      <a class="sidebar-logout" href="<?= e(url('auth/logout')) ?>"><span aria-hidden="true">⏻</span> <?= e(__('logout')) ?></a>
+    </div>
+    <button type="button" class="sidebar-install no-print" onclick="if(window.OfflineSync) window.OfflineSync.triggerInstall();">
+      <span aria-hidden="true">📱</span> <?= e(__('Install Mobile Shortcut App')) ?>
+    </button>
     <div class="sidebar-foot">
       <span class="role-chip"><?= e(strtoupper(Auth::roleCodes()[0] ?? 'user')) ?></span>
-      <span>JUSTI ERP · v2.0</span>
+      <span>CTC (Pvt) Ltd · v2.0</span>
     </div>
   </aside>
 
@@ -315,19 +391,48 @@ foreach ($navGroups as $gk => $g):
           <a class="notif-panel-foot" href="<?= e(url('notifications')) ?>"><?= e(__('View all notifications')) ?> →</a>
         </div>
       </div>
-      <a class="btn btn-outline btn-sm" href="<?= e(url('auth/logout')) ?>" title="<?= e(__('logout')) ?>"><?= e(__('logout')) ?></a>
+      <button type="button" class="btn btn-outline btn-sm no-print install-btn" onclick="if(window.OfflineSync) window.OfflineSync.triggerInstall();" title="<?= __('Install Mobile Shortcut App') ?>" style="display:inline-flex;align-items:center;gap:5px;background:#f0fdf4;border-color:#86efac;color:#166534;font-weight:600;">
+        <span>📱</span> <span class="install-label"><?= __('App Shortcut') ?></span>
+      </button>
+      <a class="btn btn-outline btn-sm logout-btn" href="<?= e(url('auth/logout')) ?>" title="<?= e(__('logout')) ?>"><span aria-hidden="true">⏻</span><span class="logout-label"><?= e(__('logout')) ?></span></a>
     </header>
 
     <main class="content">
-      <?php if (($GLOBALS['AREA'] ?? null) === 'admin'): ?><div class="alert alert-error" style="background:#fde8e8;border-color:#f5b5b5;color:#7a1c14"><strong><?= __('ADMIN CONSOLE') ?></strong><?= __(' — Owner/Admin only · every payment, bonus, discount and restricted transaction needs your approval.') ?></div><?php endif; ?>
       <?php if (($GLOBALS['AREA'] ?? null) === 'management'): ?><div class="alert alert-info"><strong><?= __('MANAGEMENT CONSOLE') ?></strong><?= __(' — Manager/Accountant access · approvals are handled by Owner/Admin in the Admin Console.') ?></div><?php endif; ?>
       <?php foreach (flash_get() as $f): ?>
         <div class="alert alert-<?= e($f['type'] === 'error' ? 'error' : $f['type']) ?>"><?= e($f['msg']) ?></div>
       <?php endforeach; ?>
-      <?php require $viewFile; ?>
+      <?= $viewBody ?>
     </main>
   </div>
 </div>
+<?php
+$mobileTabs = [];
+if (isset($visibleRoutes['dashboard'])) $mobileTabs[] = ['dashboard', __('Dashboard'), 'dashboard'];
+$salesRoute = isset($visibleRoutes['salesmen/goods-issues']) ? 'salesmen/goods-issues' : (isset($visibleRoutes['salesmen']) ? 'salesmen' : null);
+if ($salesRoute !== null) $mobileTabs[] = [$salesRoute, __('Sale'), 'invoice'];
+$stockRoute = isset($visibleRoutes['warehouse']) ? 'warehouse' : (isset($visibleRoutes['stock/movements']) ? 'stock/movements' : null);
+if ($stockRoute !== null) $mobileTabs[] = [$stockRoute, __('Stock'), 'stock'];
+if (isset($visibleRoutes['reports'])) $mobileTabs[] = ['reports', __('Reports'), 'reports'];
+$mobileTabActive = static function (string $route) use ($active, $activeNavRoute): bool {
+    if ($route === 'salesmen/goods-issues') return str_starts_with($active, 'salesmen');
+    if ($route === 'warehouse') return $activeNavRoute === 'warehouse' || str_starts_with($active, 'stock/');
+    if ($route === 'reports') return str_starts_with($active, 'reports');
+    return $activeNavRoute === $route;
+};
+?>
+<?php if ($mobileTabs): ?>
+<nav class="mobile-tabbar no-print" aria-label="<?= e(__('Main navigation')) ?>">
+  <?php foreach ($mobileTabs as [$tabRoute, $tabLabel, $tabIcon]): ?>
+  <a class="mtb-item<?= $mobileTabActive($tabRoute) ? ' active' : '' ?>" href="<?= e(url($tabRoute)) ?>"<?= $mobileTabActive($tabRoute) ? ' aria-current="page"' : '' ?>>
+    <?= erp_icon($tabIcon) ?><span><?= e($tabLabel) ?></span>
+  </a>
+  <?php endforeach; ?>
+  <button type="button" class="mtb-item" id="mobileMenuBtn" aria-controls="sidebar" aria-expanded="false">
+    <?= erp_icon('tag') ?><span><?= e(__('Menu')) ?></span>
+  </button>
+</nav>
+<?php endif; ?>
 <div class="sidebar-overlay no-print" id="sidebarOverlay" aria-hidden="true" style="display:none;position:fixed;inset:0;background:rgba(10,20,13,.55);z-index:55"></div>
 
 <!-- In-website confirmation modal (replaces browser-native confirm/alert) -->
@@ -340,6 +445,7 @@ foreach ($navGroups as $gk => $g):
     <p class="erp-modal-msg" id="erpConfirmMsg"></p>
     <p class="erp-modal-sub" id="erpConfirmSub" hidden></p>
     <dl class="erp-modal-doc" id="erpConfirmDoc" hidden></dl>
+    <input type="text" class="f" id="erpConfirmNoteInput" placeholder="<?= e(__('Add a note for the requester…')) ?>" style="width:100%;margin-top:8px" hidden>
     <div class="erp-modal-error" id="erpConfirmError" role="alert" hidden></div>
     <div class="erp-modal-actions">
       <button type="button" class="btn btn-outline" id="erpConfirmCancel"><?= __('Cancel') ?></button>
@@ -353,12 +459,28 @@ foreach ($navGroups as $gk => $g):
   var sb = document.getElementById('sidebar');
   var overlay = document.getElementById('sidebarOverlay');
   var burger = document.getElementById('hamburger');
-  function close() { if (sb) sb.classList.remove('open'); if (overlay) overlay.style.display = 'none'; }
-  if (burger) burger.addEventListener('click', function () {
-    var open = sb.classList.toggle('open');
+  var menuBtn = document.getElementById('mobileMenuBtn');
+  function setOpen(open) {
+    if (!sb) return;
+    sb.classList.toggle('open', open);
+    document.body.classList.toggle('sidebar-open', open);
     if (overlay) overlay.style.display = open ? 'block' : 'none';
+    if (burger) burger.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (menuBtn) menuBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+  if (burger) burger.addEventListener('click', function () {
+    setOpen(!sb.classList.contains('open'));
   });
-  if (overlay) overlay.addEventListener('click', close);
+  if (menuBtn) menuBtn.addEventListener('click', function () {
+    setOpen(!sb.classList.contains('open'));
+  });
+  if (overlay) overlay.addEventListener('click', function () { setOpen(false); });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') setOpen(false);
+  });
+  window.addEventListener('resize', function () {
+    if (window.innerWidth > 960) setOpen(false);
+  });
 })();
 // Collapsible sidebar groups — server renders all open; JS collapses inactive groups
 // (the group containing the active page stays open), persists state in sessionStorage.

@@ -3,6 +3,8 @@
  * Transaction posting — bridges business documents to journals and stock.
  * Every function is idempotent and runs inside one DB transaction.
  */
+require_once __DIR__ . '/CustomerDelivery.php';
+
 final class Posting {
 
     /** KG quantity for a purchase line (uses stored qty_kg, falls back to converting via the line's unit). */
@@ -554,6 +556,7 @@ final class Posting {
      * Post one approved salary payment (full or partial). Dr Salaries & Wages, Cr the chosen cash/bank.
      * payroll.amount_paid accumulates; status flips to 'partial' until the payslip is fully settled.
      * Exactly-once: payment row flips pending→paid inside the same transaction; journal carries an idem key.
+     * Also posts any approved extra payments for this payslip.
      */
     public static function postPayrollPayment(int $paymentId): void {
         $pp = db_one('SELECT * FROM payroll_payments WHERE id = ?', [$paymentId]);
@@ -569,10 +572,12 @@ final class Posting {
         $paidBefore = (float)$p['amount_paid'];
         $remaining = round(max(0, $net - $paidBefore), 2);
         $amount = round((float)$pp['amount'], 2);
-        if ($amount <= 0) throw new RuntimeException(__('Payment amount must be positive.'));
-        if ($amount > $remaining + 0.005) {
-            throw new RuntimeException(__('Payment (Rs ') . number_format($amount, 2) . __(') exceeds remaining payable (Rs ') . number_format($remaining, 2) . __('). Reject and re-request with the correct amount.'));
-        }
+        // Get total extra payments approved for this payroll
+        $extraPayments = db_all("SELECT SUM(amount) AS total FROM payroll_extra_payments WHERE payroll_id = ? AND status = 'paid'", [(int)$pp['payroll_id']]);
+        $extraTotal = isset($extraPayments[0]['total']) ? (float)$extraPayments[0]['total'] : 0.0;
+        $totalToPost = round($amount + $extraTotal, 2);
+        if ($totalToPost <= 0) throw new RuntimeException(__('Payment amount must be positive.'));
+        $remainingAfter = round(max(0, $net - $paidBefore - $totalToPost), 2);
         $accountId = (int)$pp['account_id'];
         $accountToUse = $accountId > 0 ? $accountId : (int)($p['account_id'] ?? 0);
         if (!$accountToUse) throw new RuntimeException(__('Payout account missing on this payment.'));
@@ -581,20 +586,36 @@ final class Posting {
         $salGl = $cat ? (int)$cat['gl_account_id'] : 0;
         if (!$salGl) throw new RuntimeException(__('Salaries & Wages expense account not configured.'));
         $gl = self::accountGl($accountToUse);
-        $newPaid = round($paidBefore + $amount, 2);
+        $newPaid = round($paidBefore + $totalToPost, 2);
         $fullyPaid = $newPaid >= $net - 0.005;
-        Database::transaction(function () use ($pp, $p, $paymentId, $salGl, $gl, $amount, $emp, $newPaid, $fullyPaid, $net) {
+        Database::transaction(function () use ($pp, $p, $paymentId, $salGl, $gl, $amount, $extraTotal, $emp, $newPaid, $fullyPaid, $net) {
             $journalId = Accounting::postEntry([
-                ['account' => $salGl, 'debit' => $amount, 'memo' => 'Salary — ' . ($emp['name'] ?? '') . ' (' . $p['period_start'] . ' → ' . $p['period_end'] . ')'],
-                ['account' => $gl, 'credit' => $amount, 'memo' => 'Salary payment'],
+                ['account' => $salGl, 'debit' => $totalToPost, 'memo' => 'Salary + Extra Payments — ' . ($emp['name'] ?? '') . ' (' . $p['period_start'] . ' → ' . $p['period_end'] . ')'],
+                ['account' => $gl, 'credit' => $totalToPost, 'memo' => 'Salary + Extra Payments payment'],
             ], [
                 'date' => today(), 'voucher_type' => 'PAY', 'reference_type' => 'payroll_payment',
-                'reference_id' => $paymentId, 'memo' => 'Salary payment — ' . ($emp['name'] ?? ''),
+                'reference_id' => $paymentId, 'memo' => 'Salary + Extra Payments payment — ' . ($emp['name'] ?? ''),
                 'idem_key' => 'payroll_payment:' . $paymentId,
             ]);
             db_exec("UPDATE payroll_payments SET status = 'paid', journal_entry_id = ? WHERE id = ?", [$journalId, $paymentId]);
+            // Post each approved extra payment separately
+            db_all("SELECT * FROM payroll_extra_payments WHERE payroll_id = ? AND status = 'pending'", [(int)$pp['payroll_id']]) || [];
+            foreach (db_all("SELECT * FROM payroll_extra_payments WHERE payroll_id = ? AND status = 'pending'", [(int)$pp['payroll_id']]) as $ep) {
+                $epAmount = (float)$ep['amount'];
+                if ($epAmount > 0) {
+                    $epJournalId = Accounting::postEntry([
+                        ['account' => $salGl, 'debit' => $epAmount, 'memo' => 'Extra Payment (' . $ep['category'] . ') — ' . ($emp['name'] ?? '') . ' (' . $p['period_start'] . ' → ' . $p['period_end'] . ')'],
+                        ['account' => $gl, 'credit' => $epAmount, 'memo' => 'Extra Payment — ' . ($emp['name'] ?? '')],
+                    ], [
+                        'date' => today(), 'voucher_type' => 'PAY', 'reference_type' => 'payroll_extra_payment',
+                        'reference_id' => $ep['id'], 'memo' => 'Extra Payment — ' . ($emp['name'] ?? ''),
+                        'idem_key' => 'payroll_extra_payment:' . $ep['id'],
+                    ]);
+                    db_exec("UPDATE payroll_extra_payments SET status = 'paid', journal_entry_id = ? WHERE id = ?", [$epJournalId, $ep['id']]);
+                }
+            }
             db_exec("UPDATE payroll SET amount_paid = ?, status = ?, account_id = ? WHERE id = ?", [$newPaid, $fullyPaid ? 'paid' : 'partial', (int)($pp['account_id']), (int)$p['id']]);
-            audit('post', 'payroll_payments', $paymentId, 'Salary payment posted; journal #' . $journalId . ' · ' . ($fullyPaid ? 'fully paid' : 'partial — Rs ' . number_format($net - $newPaid, 2) . ' remaining'));
+            audit('post', 'payroll_payments', $paymentId, 'Salary + Extra Payments posted; journal #' . $journalId . ' · total posted Rs ' . number_format($totalToPost, 2) . ' · remaining Rs ' . number_format($net - $newPaid, 2) . ' · extra posted Rs ' . number_format($extraTotal, 2));
         });
     }
 
@@ -684,11 +705,55 @@ final class Posting {
      *                            the goods-payable subledger is credited too, and the settlement deducts it —
      *                            it is never treated as a company cash movement.
      */
+    /** Ensure salesman_expenses.salesman_issue_id and salesman_payments.entry_type columns exist on MySQL or SQLite. */
+    public static function ensureExpenseInvoiceSchema(): void {
+        static $done = false;
+        if ($done) return;
+        $done = true;
+        try {
+            $driver = db()->getAttribute(PDO::ATTR_DRIVER_NAME);
+            if ($driver === 'sqlite') {
+                $cols = array_column(db_all('PRAGMA table_info(salesman_expenses)'), 'name');
+                if (!in_array('salesman_issue_id', $cols, true)) {
+                    db_exec('ALTER TABLE salesman_expenses ADD COLUMN salesman_issue_id INTEGER NULL');
+                }
+                $pcols = array_column(db_all('PRAGMA table_info(salesman_payments)'), 'name');
+                if (!in_array('entry_type', $pcols, true)) {
+                    db_exec("ALTER TABLE salesman_payments ADD COLUMN entry_type TEXT NOT NULL DEFAULT 'collection'");
+                }
+            } else {
+                $has = db_val("SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'salesman_expenses' AND COLUMN_NAME = 'salesman_issue_id'");
+                if (!$has) {
+                    db_exec('ALTER TABLE salesman_expenses ADD COLUMN salesman_issue_id INT NULL AFTER salesman_id');
+                }
+                $hasEntry = db_val("SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'salesman_payments' AND COLUMN_NAME = 'entry_type'");
+                if (!$hasEntry) {
+                    db_exec("ALTER TABLE salesman_payments ADD COLUMN entry_type VARCHAR(24) NOT NULL DEFAULT 'collection' AFTER payment_method");
+                }
+            }
+        } catch (Throwable $e) {
+            error_log('ensureExpenseInvoiceSchema: ' . $e->getMessage());
+        }
+    }
+
     public static function postSalesmanExpense(int $expenseId): void {
+        self::ensureExpenseInvoiceSchema();
         $e = db_one('SELECT e.*, s.name AS sm_name FROM salesman_expenses e JOIN salesmen s ON s.id = e.salesman_id WHERE e.id = ?', [$expenseId]);
         if (!$e) throw new RuntimeException(__('Expense not found.'));
         if ($e['status'] === 'posted' && !empty($e['journal_entry_id'])) return; // exactly once
         if (!in_array($e['status'], ['pending', 'approved'], true)) throw new RuntimeException(__('Expense can be posted from status ') . $e['status'] . __(' only.'));
+        $issueId = (int)($e['salesman_issue_id'] ?? 0);
+        if ($issueId > 0) {
+            $inv = db_one("SELECT id, total_payable FROM salesman_issues WHERE id = ? AND salesman_id = ? AND issue_type = 'credit_issue' AND status = 'posted'", [$issueId, (int)$e['salesman_id']]);
+            if (!$inv) throw new RuntimeException(__('Linked Goods Issue invoice not found or not posted.'));
+            $prevExp = (float)db_val("SELECT COALESCE(SUM(amount),0) FROM salesman_expenses WHERE salesman_issue_id = ? AND status = 'posted' AND id <> ?", [$issueId, $expenseId]);
+            $prevPay = (float)db_val("SELECT COALESCE(SUM(spa.amount),0) FROM salesman_payment_allocations spa JOIN salesman_payments sp ON sp.id = spa.payment_id WHERE spa.issue_id = ? AND sp.status = 'posted'", [$issueId]);
+            $prevRet = (float)db_val("SELECT COALESCE(SUM(sii.line_payable),0) FROM salesman_issue_items sii JOIN salesman_issues ri ON ri.id = sii.issue_id WHERE ri.related_issue_id = ? AND ri.issue_type = 'salesman_return' AND ri.status <> 'reversed' AND COALESCE(sii.return_condition,'good') <> 'damaged'", [$issueId]);
+            $rem = round((float)$inv['total_payable'] - $prevExp - $prevPay - $prevRet, 2);
+            if ((float)$e['amount'] > $rem + 0.009) {
+                throw new RuntimeException(sprintf(__('Expense amount (Rs %s) exceeds remaining invoice payable (Rs %s).'), number_format((float)$e['amount'], 2), number_format(max(0, $rem), 2)));
+            }
+        }
         $paidFrom = (string)($e['paid_from'] ?? 'company');
         $accountId = (int)($e['account_id'] ?? 0);
         if ($paidFrom === 'company' && !$accountId) throw new RuntimeException(__('No payment account captured for this expense.'));
@@ -696,7 +761,7 @@ final class Posting {
         $cat = db_one("SELECT gl_account_id FROM expense_categories WHERE name = 'Salesman Expenses' LIMIT 1");
         $expGl = $cat ? (int)$cat['gl_account_id'] : 0;
         if (!$expGl) throw new RuntimeException(__('Salesman Expenses category not configured.'));
-        Database::transaction(function () use ($e, $expenseId, $expGl, $gl, $paidFrom, $accountId) {
+        Database::transaction(function () use ($e, $expenseId, $expGl, $gl, $paidFrom, $accountId, $issueId) {
             $smName = (string)$e['sm_name'];
             if ($paidFrom === 'company') {
                 $lines = [
@@ -730,7 +795,36 @@ final class Posting {
             $entryNo = db_val('SELECT entry_no FROM journal_entries WHERE id = ?', [$journalId]);
             db_exec("UPDATE salesman_expenses SET status = 'posted', journal_entry_id = ?, approved_at = COALESCE(approved_at, ?) WHERE id = ?", [$journalId, now_local(), $expenseId]);
             audit('post', 'salesman_expenses', $expenseId, 'Expense posted (' . $paidFrom . '); journal ' . $entryNo);
+            if ($issueId > 0) self::syncSalesmanIssuePaymentStatus($issueId);
         });
+    }
+
+    /** Keep the displayed/queryable invoice payment status in sync with posted allocations, credits and expenses. */
+    public static function syncSalesmanIssuePaymentStatus(int $issueId): void {
+        if ($issueId <= 0) return;
+        try {
+            CustomerDelivery::ensureSchema();
+            $inv = db_one('SELECT id, total_payable FROM salesman_issues WHERE id = ?', [$issueId]);
+            if (!$inv) return;
+            $amount = round((float)$inv['total_payable'], 2);
+            $paid = (float)db_val("SELECT COALESCE(SUM(spa.amount),0)
+                FROM salesman_payment_allocations spa JOIN salesman_payments p ON p.id = spa.payment_id
+                WHERE spa.issue_id = ? AND p.status = 'posted'", [$issueId]);
+            $returns = (float)db_val("SELECT COALESCE(SUM(sii.line_payable),0)
+                FROM salesman_issue_items sii JOIN salesman_issues ri ON ri.id = sii.issue_id
+                WHERE ri.related_issue_id = ? AND ri.issue_type = 'salesman_return' AND ri.status <> 'reversed'
+                  AND COALESCE(sii.return_condition, 'good') = 'good'", [$issueId]);
+            $expenses = (float)db_val("SELECT COALESCE(SUM(amount),0) FROM salesman_expenses
+                WHERE salesman_issue_id = ? AND status = 'posted'", [$issueId]);
+            $recovered = round($paid + $returns + $expenses, 2);
+            $remaining = round($amount - $recovered, 2);
+            $status = $remaining <= 0.009 ? 'paid' : ($recovered > 0.009 ? 'partial' : 'unpaid');
+            db_exec('UPDATE salesman_issues SET payment_status = ? WHERE id = ?', [$status, $issueId]);
+            $invoiceId = (int)db_val('SELECT sales_invoice_id FROM salesman_issues WHERE id = ?', [$issueId]);
+            if ($invoiceId > 0) CustomerDelivery::syncInvoiceBalances($invoiceId);
+        } catch (Throwable $e) {
+            error_log('syncSalesmanIssuePaymentStatus: ' . $e->getMessage());
+        }
     }
 
     /* ============ EMPLOYEE LOANS (approval-gated) ============ */
@@ -849,8 +943,12 @@ final class Posting {
             db_exec('UPDATE salesman_issues SET total_payable = ?, total_bonus_cost = ? WHERE id = ?', [$type === 'credit_issue' ? $payable : 0.0, $bonusCost, $issueId]);
 
             if ($type === 'credit_issue' && $payable > 0) {
+                $customerId = (int)($issue['customer_id'] ?? 0);
+                $receivableLine = $customerId > 0
+                    ? ['account' => 'AR', 'debit' => $payable, 'customer_id' => $customerId, 'memo' => 'Credit goods issue — ' . $issue['issue_no']]
+                    : ['account' => 'SM_RECEIVABLE', 'debit' => $payable, 'memo' => 'Credit issue to salesman — ' . $sm['name']];
                 $lines = [
-                    ['account' => 'SM_RECEIVABLE', 'debit' => $payable, 'memo' => 'Credit issue to salesman — ' . $sm['name']],
+                    $receivableLine,
                     ['account' => 'SALES', 'credit' => $payable, 'memo' => 'Issue at issue-rate — ' . $sm['name']],
                 ];
                 if ($paidCost > 0) { $lines[] = ['account' => 'COGS', 'debit' => $paidCost]; $lines[] = ['account' => 'INVENTORY', 'credit' => $paidCost]; }
@@ -861,6 +959,8 @@ final class Posting {
                     'idem_key' => 'salesman_issue:' . $issueId,
                 ]);
                 db_exec('UPDATE salesman_issues SET journal_entry_id = ? WHERE id = ?', [$journalId, $issueId]);
+                // Every credit issue is also a credit Sales Invoice for the customer.
+                CustomerDelivery::createInvoiceMirror((int)$issueId);
                 // Salesman ledger (running balance)
                 $prev = (float)db_val('SELECT balance FROM salesman_ledger WHERE salesman_id = ? ORDER BY id DESC LIMIT 1', [(int)$sm['id']]);
                 $entryNo = db_val('SELECT entry_no FROM journal_entries WHERE id = ?', [$journalId]);
@@ -939,8 +1039,56 @@ final class Posting {
                 db_insert('salesman_ledger', ['salesman_id' => (int)$ret['salesman_id'], 'date' => $ret['date'], 'doc_type' => 'return', 'doc_id' => $returnId, 'doc_no' => $journalId ? db_val('SELECT entry_no FROM journal_entries WHERE id = ?', [$journalId]) : null, 'debit' => 0, 'credit' => $payableReturn, 'balance' => round($prev - $payableReturn, 2), 'notes' => 'Salesman stock return', 'created_by' => $_SESSION['user_id'] ?? null, 'created_at' => now_local()]);
             }
             audit('post', 'salesman_returns', $returnId, "Salesman return — payable reversed " . number_format($payableReturn, 2) . ($damagedQty > 0 ? "; damaged: {$damagedQty} units (Rs " . number_format($damagedValue, 2) . ")" : ''));
+            if (!empty($ret['related_issue_id'])) self::syncSalesmanIssuePaymentStatus((int)$ret['related_issue_id']);
         });
         try { Notifications::notifySalesmanReturn($returnId); } catch (Throwable $e) { error_log('notify salesman return: ' . $e->getMessage()); }
+    }
+
+    /**
+     * Recycle a damaged salesman-return line back into saleable stock (same product / kata stock).
+     * Stock movement and journal are keyed to the return line, so the same qty can never be added twice.
+     */
+    public static function recycleSalesmanReturnItem(int $itemId, float $qty): void {
+        $qty = round($qty, 3);
+        if ($qty <= 0) throw new InvalidArgumentException(__('Receive qty must be positive.'));
+        $line = db_one("SELECT sii.*, si.salesman_id, si.issue_no, si.date AS return_date, si.status AS return_status,
+                COALESCE(sii.return_condition, 'good') AS return_condition
+            FROM salesman_issue_items sii
+            JOIN salesman_issues si ON si.id = sii.issue_id
+            WHERE sii.id = ? AND si.issue_type = 'salesman_return' AND si.status <> 'reversed'", [$itemId]);
+        if (!$line) throw new RuntimeException(__('Return line not found.'));
+        if ($line['return_condition'] !== 'damaged') throw new RuntimeException(__('Only damaged returns need recycling. Good returns are already in stock.'));
+        $sm = db_one('SELECT id, name FROM salesmen WHERE id = ?', [(int)$line['salesman_id']]);
+        $returnedQty = (float)$line['qty'];
+
+        Database::transaction(function () use ($line, $itemId, $qty, $sm, $returnedQty) {
+            $done = (float)db_val("SELECT COALESCE(SUM(qty),0) FROM stock_movements
+                WHERE ref_type = 'salesman_recycle' AND ref_id = ? AND type = 'salesman_recycle'", [$itemId]);
+            if (($done + $qty) > $returnedQty + 0.0009) throw new RuntimeException(__('Recycled quantity exceeds returned quantity.'));
+
+            $whId = (int)db_val("SELECT id FROM warehouses WHERE code = 'WH-MAIN' LIMIT 1");
+            if (!$whId) $whId = (int)db_val('SELECT id FROM warehouses WHERE is_default = 1 LIMIT 1');
+            if (!$whId) throw new RuntimeException(__('Default warehouse not found.'));
+
+            $cost = (float)$line['unit_cost'];
+            if ($cost <= 0) $cost = Inventory::avgCost((int)$line['product_id'], $whId);
+            Inventory::receive((int)$line['product_id'], $whId, $qty, $cost, 'salesman_recycle', 'salesman_recycle', $itemId,
+                null, null, 'Recycled from salesman return ' . $line['issue_no']);
+
+            $amount = round($qty * $cost, 2);
+            if ($amount > 0) {
+                Accounting::postEntry([
+                    ['account' => 'INVENTORY', 'debit' => $amount, 'memo' => 'Recycled stock — ' . $line['issue_no']],
+                    ['account' => 'COGS', 'credit' => $amount, 'memo' => 'Damaged return recycled — cost restored'],
+                ], [
+                    'date' => today(), 'voucher_type' => 'JV', 'reference_type' => 'salesman_recycle',
+                    'reference_id' => $itemId, 'memo' => 'Recycled returned goods — ' . ($sm['name'] ?? ''),
+                    'idem_key' => 'salesman_recycle:' . $itemId . ':' . number_format($done + $qty, 3, '.', ''),
+                ]);
+            }
+            audit('post', 'salesman_recycles', $itemId,
+                'Recycled ' . qty($qty) . ' units into main stock from ' . $line['issue_no'] . ' — Rs ' . number_format($amount, 2));
+        });
     }
 
     /* ============ CLAIM GOODS (supplier claim receipts — accepted only enters stock) ============ */

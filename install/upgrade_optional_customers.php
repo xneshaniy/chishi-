@@ -47,7 +47,7 @@ if ($driver === 'sqlite') {
           cash_account_id INT NULL,
           subtotal DECIMAL(18,2) NOT NULL DEFAULT 0,
           discount DECIMAL(18,2) NOT NULL DEFAULT 0,
-          tax DECIMAL(18,2) NOT NULL DEFAULT 0,
+          
           total DECIMAL(18,2) NOT NULL DEFAULT 0,
           cost_total DECIMAL(18,2) NOT NULL DEFAULT 0,
           authorized_by INT NULL,

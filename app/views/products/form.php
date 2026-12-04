@@ -27,7 +27,7 @@ $from = inp('from', '') === 'production' ? 'production' : 'products';
     <div><label class="f"><?= __('Sale Price (Rs) — company shop price') ?></label><input class="f" name="sale_price" type="number" step="0.01" min="0" required value="<?= e($product['sale_price'] ?? '0.00') ?>"></div>
     <div><label class="f"><?= __('Salesman Issue Rate (Rs)') ?></label><input class="f" name="issue_rate" type="number" step="0.01" min="0" value="<?= e($product['issue_rate'] ?? '0.00') ?>"><p class="help"><?= __('Rate the salesman pays the company for stock issued to him') ?></p></div>
     <div><label class="f"><?= __('Minimum Selling Price (Rs) — Approvals if below') ?></label><input class="f" name="min_price" type="number" step="0.01" min="0" value="<?= e($product['min_price'] ?? '0.00') ?>"><p class="help"><?= __('Sales below this price require Owner/Admin approval') ?></p></div>
-    <div><label class="f"><?= __('Sales Tax Rate (%)') ?></label><input class="f" name="tax_rate" type="number" step="0.01" min="0" max="100" value="<?= e($product['tax_rate'] ?? cfg('default_tax_rate')) ?>"></div>
+    
     <div><label class="f"><?= __('Reorder Level') ?></label><input class="f" name="reorder_level" type="number" step="0.001" min="0" value="<?= e($product['reorder_level'] ?? '0') ?>"></div>
   </div>
   <div class="mt persist-section" id="packagingSection" style="<?= (($product['kind'] ?? 'finished') === 'finished') ? '' : 'display:none' ?>">

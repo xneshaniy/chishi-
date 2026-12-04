@@ -31,7 +31,86 @@
 <?php if (!empty($issue['bonus_reason'])): ?><p class="help"><strong><?= __('Bonus reason') ?>:</strong> <?= e($issue['bonus_reason']) ?></p><?php endif; ?>
 <?php if (!empty($issue['bonus_scheme'])): ?><p class="help"><strong><?= __('Bonus scheme') ?>:</strong> <?= e($issue['bonus_scheme']) ?></p><?php endif; ?>
 <?php if (!empty($issue['notes'])): ?><p class="help"><?= e($issue['notes']) ?></p><?php endif; ?>
-<p class="help"><?= __('Amount in words') ?>: <?= e(amount_in_words((float)$totPayable)) ?> · <?= __('Issued by') ?>: <?= e($issue['issuer'] ?: '—') ?><?= !empty($issue['approver']) ? ' · ' . __('Approved by') . ': ' . e($issue['approver']) : '' ?><?= __(' · Generated') ?> <?= dt_display(now_local()) ?><?= __(' · Software: JUSTI NUMBER ONE ERP') ?></p>
+
+<?php if (!empty($invSummary)): ?>
+<h3 style="font-size:13px;margin:14px 0 6px"><?= __('Invoice Statement Summary') ?></h3>
+<table class="tbl"><tbody>
+  <tr><td style="width:55%"><?= __('Original Goods Issue Amount') ?></td><td class="num"><strong><?= money($invSummary['original']) ?></strong></td></tr>
+  <tr style="background:#f7f7f7"><td><strong><?= __('Remaining Payable') ?></strong></td><td class="num"><strong><?= money($invSummary['outstanding']) ?></strong></td></tr>
+</tbody></table>
+<?php endif; ?>
+
+<?php
+$stmtRows = [];
+$catMapStmt = ['food' => __('Food & Meals'), 'hotel' => __('Food & Meals'), 'vehicle' => __('Vehicle Petrol/Diesel'), 'diesel' => __('Vehicle Petrol/Diesel'), 'repair' => __('Vehicle Maintenance'), 'challan' => __('Challan/Traffic Fine'), 'maintenance' => __('Vehicle Maintenance'), 'transport' => __('Transport'), 'other' => __('Other Expenses')];
+foreach ($linkedExpenses ?? [] as $le) {
+    $stmtRows[] = [
+        'date' => $le['date'],
+        'ref' => 'EXP-' . (int)$le['id'],
+        'type' => __('Expense') . ' (' . ($catMapStmt[$le['expense_type']] ?? __('Other Expenses')) . ' · ' . (($le['paid_from'] ?? 'company') === 'collection' ? __('Salesman Paid') : __('Company Paid')) . ')',
+        'amount' => (float)$le['amount'],
+        'status' => strtoupper((string)$le['status']),
+    ];
+}
+foreach ($linkedPayments ?? [] as $lp) {
+    $isRec = (($lp['entry_type'] ?? 'collection') === 'recovery');
+    $stmtRows[] = [
+        'date' => $lp['date'],
+        'ref' => $lp['receipt_no'] ?: '—',
+        'type' => ($isRec ? __('Recovery') : __('Money Collection')) . ' (' . strtoupper((string)($lp['payment_method'] ?? 'cash')) . ')',
+        'amount' => (float)$lp['amount'],
+        'status' => strtoupper((string)($lp['status'] ?? 'posted')),
+    ];
+}
+foreach ($linkedReturns ?? [] as $lr) {
+    $stmtRows[] = [
+        'date' => $lr['date'],
+        'ref' => $lr['issue_no'] ?: '—',
+        'type' => __('Goods Return'),
+        'amount' => (float)$lr['credit_amount'],
+        'status' => strtoupper((string)($lr['status'] ?? 'posted')),
+    ];
+}
+usort($stmtRows, static fn(array $a, array $b): int => strcmp((string)$b['date'], (string)$a['date']));
+?>
+<?php if (!empty($stmtRows)): ?>
+<h3 style="font-size:13px;margin:14px 0 6px"><?= __('Invoice Transaction Statement') ?></h3>
+<table class="tbl">
+  <thead><tr><th><?= __('Date') ?></th><th><?= __('Reference No') ?></th><th><?= __('Transaction Type') ?></th><th class="num"><?= __('Amount') ?></th><th><?= __('Status') ?></th></tr></thead>
+  <tbody>
+    <?php foreach ($stmtRows as $sr): ?>
+    <tr>
+      <td><?= date_display($sr['date']) ?></td>
+      <td class="mono"><?= e($sr['ref']) ?></td>
+      <td><?= e($sr['type']) ?></td>
+      <td class="num"><?= money($sr['amount']) ?></td>
+      <td><?= e($sr['status']) ?></td>
+    </tr>
+    <?php endforeach; ?>
+  </tbody>
+</table>
+<?php endif; ?>
+
+<?php if (!empty($linkedExpenses)): ?>
+<h3 style="font-size:13px;margin:14px 0 6px"><?= __('Expense Adjustment History') ?></h3>
+<table class="tbl">
+  <thead><tr><th><?= __('Date') ?></th><th><?= __('Category') ?></th><th><?= __('Description') ?></th><th class="num"><?= __('Amount') ?></th><th><?= __('Paid By') ?></th><th><?= __('Status') ?></th><th><?= __('Approved By') ?></th></tr></thead>
+  <tbody>
+    <?php foreach ($linkedExpenses as $le): ?>
+    <tr>
+      <td><?= date_display($le['date']) ?></td>
+      <td><?php $catMap = ['food' => __('Food & Meals'), 'hotel' => __('Food & Meals'), 'vehicle' => __('Vehicle Petrol/Diesel'), 'diesel' => __('Vehicle Petrol/Diesel'), 'repair' => __('Vehicle Maintenance'), 'challan' => __('Challan/Traffic Fine'), 'maintenance' => __('Vehicle Maintenance'), 'transport' => __('Transport'), 'other' => __('Other Expenses')]; echo e($catMap[$le['expense_type']] ?? __('Other Expenses')); ?></td>
+      <td><?= e($le['description']) ?></td>
+      <td class="num"><?= money($le['amount']) ?></td>
+      <td><?= ($le['paid_from'] ?? 'company') === 'collection' ? __('Salesman') : __('Company') ?></td>
+      <td><?= e(strtoupper($le['status'])) ?></td>
+      <td><?= e($le['approved_by_name'] ?: ($le['requested_by_name'] ?: '—')) ?></td>
+    </tr>
+    <?php endforeach; ?>
+  </tbody>
+</table>
+<?php endif; ?>
+<p class="help"><?= __('Amount in words') ?>: <?= e(amount_in_words((float)$totPayable)) ?> · <?= __('Issued by') ?>: <?= e($issue['issuer'] ?: '—') ?><?= !empty($issue['approver']) ? ' · ' . __('Approved by') . ': ' . e($issue['approver']) : '' ?><?= __(' · Generated') ?> <?= dt_display(now_local()) ?></p>
 <div style="display:flex;justify-content:space-between;margin-top:30px;gap:40px">
   <div style="text-align:center;min-width:140px;border-top:1px solid var(--charcoal);padding-top:6px"><?= __('Issued by') ?></div>
   <div style="text-align:center;min-width:140px;border-top:1px solid var(--charcoal);padding-top:6px"><?= __('Driver') ?></div>
@@ -43,3 +122,6 @@
   <a class="btn btn-outline" href="<?= e(url('salesmen/' . (int)$sm['id'] . '/issues/' . (int)$issue['id'] . '/view', ['thermal' => 1])) ?>"><?= __('Thermal 80mm') ?></a>
   <a class="btn btn-outline" href="<?= e(url('salesmen')) ?>"><?= __('Back to Salesmen') ?></a>
 </div>
+<?php if (!empty($_GET['autoprint'])): ?>
+<script>window.addEventListener('load', function () { setTimeout(function () { window.print(); }, 250); });</script>
+<?php endif; ?>

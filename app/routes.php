@@ -25,6 +25,7 @@ require_once __DIR__ . '/controllers/CashBankController.php';
 require_once __DIR__ . '/controllers/ExpensesController.php';
 require_once __DIR__ . '/controllers/ConsumptionController.php';
 require_once __DIR__ . '/controllers/PayrollController.php';
+require_once __DIR__ . '/controllers/SalaryPaymentController.php';
 require_once __DIR__ . '/controllers/VehiclesController.php';
 require_once __DIR__ . '/controllers/MaintenanceController.php';
 require_once __DIR__ . '/controllers/AccountingController.php';
@@ -42,8 +43,15 @@ require_once __DIR__ . '/controllers/NotificationsController.php';
 require_once __DIR__ . '/controllers/JampurController.php';
 require_once __DIR__ . '/controllers/CapitalController.php';
 require_once __DIR__ . '/controllers/IncomeController.php';
+require_once __DIR__ . '/controllers/OfflineSyncController.php';
+require_once __DIR__ . '/controllers/OpeningBalancesController.php';
 
 return [
+    'api/ping'                   => [OfflineSyncController::class, 'ping', null],
+    'api/offline-bootstrap'      => [OfflineSyncController::class, 'bootstrap', null],
+    'api/offline-sync'           => [OfflineSyncController::class, 'sync', null],
+    'admin/offline-sync'         => [OfflineSyncController::class, 'index', null],
+    'admin/offline-sync/resolve' => [OfflineSyncController::class, 'resolve', null],
     'auth/login'                 => [AuthController::class, 'login', null],
     'auth/logout'                => [AuthController::class, 'logout', null],
 
@@ -72,6 +80,8 @@ return [
     'admin/approvals/decide'     => [AdminController::class, 'approvalsDecide', null],
     'management/approvals'       => [AdminController::class, 'approvals', null],
     'management/approvals/{id}'  => [AdminController::class, 'approvalDetail', null],
+    'admin/changes'              => [AdminController::class, 'changes', null],
+    'management/changes'         => [AdminController::class, 'changes', null],
     'admin/notifications'        => [AdminController::class, 'adminNotifications', null],
     'admin/attachment'           => [AdminController::class, 'adminAttachment', null],
     'approvals/mine/{id}'        => [AdminController::class, 'approvalMine', null],
@@ -117,6 +127,16 @@ return [
     'settings/warehouses'        => [SettingsController::class, 'warehouses', 'settings.warehouses'],
     'settings/fiscal'            => [SettingsController::class, 'fiscal', 'settings.fiscal'],
     'settings/opening'           => [SettingsController::class, 'opening', 'settings.fiscal'],
+    'openingbalances'                     => [OpeningBalancesController::class, 'summary', 'settings.fiscal'],
+    'openingbalances/raw-material'        => [OpeningBalancesController::class, 'rawMaterial', 'settings.fiscal'],
+    'openingbalances/finished-goods'      => [OpeningBalancesController::class, 'finishedGoods', 'settings.fiscal'],
+    'openingbalances/cash-bank'           => [OpeningBalancesController::class, 'cashBank', 'settings.fiscal'],
+    'openingbalances/salesman-accounts'   => [OpeningBalancesController::class, 'salesmanAccounts', 'settings.fiscal'],
+    'openingbalances/supplier-balances'   => [OpeningBalancesController::class, 'supplierBalances', 'settings.fiscal'],
+    'openingbalances/employee-balances'   => [OpeningBalancesController::class, 'employeeBalances', 'settings.fiscal'],
+    'openingbalances/capital-loans'       => [OpeningBalancesController::class, 'capitalLoans', 'settings.fiscal'],
+    'openingbalances/previous-expenses'   => [OpeningBalancesController::class, 'previousExpenses', 'settings.fiscal'],
+    'openingbalances/summary'             => [OpeningBalancesController::class, 'summary', 'settings.fiscal'],
     'settings/backup'            => [SettingsController::class, 'backup', 'backup.run'],
     'settings/password'          => [SettingsController::class, 'changePassword', null],
     'profile/password'           => [SettingsController::class, 'changePassword', null],
@@ -148,12 +168,15 @@ return [
     'stock/counts'               => [StockController::class, 'counts', 'inventory.count'],
     'inventory/raw-usage'        => [RawMaterialController::class, 'usage', null],
     'inventory/raw-usage/cancel' => [RawMaterialController::class, 'cancelUsage', null],
+    'inventory/raw-usage/cancel-group' => [RawMaterialController::class, 'cancelUsageGroup', null],
     'inventory/raw-usage/report' => [RawMaterialController::class, 'report', null],
     'inventory/raw'              => [StockController::class, 'rawStock', 'inventory.view'],
     'inventory/finished'         => [StockController::class, 'finishedStock', 'inventory.view'],
 
     'production'                  => [ProductionController::class, 'cards', 'production.view'],
     'production/run'              => [ProductionController::class, 'runForm', 'production.create'],
+    'production/runs/{id}/edit'   => [ProductionController::class, 'editRunForm', 'production.create'],
+    'production/runs/{id}/edit/post' => [ProductionController::class, 'editRun', 'production.create'],
     'production/runs/{id}/reverse' => [ProductionController::class, 'reverseRun', 'production.create'],
     'production/report'           => [ProductionController::class, 'report', 'production.view'],
     'production/orders'          => [ProductionController::class, 'orders', 'production.view'],
@@ -168,7 +191,12 @@ return [
     'customers'                  => [CustomersController::class, 'index', 'customers.view'],
     'customers/new'              => [CustomersController::class, 'newCustomer', 'customers.create'],
     'customers/{id}/edit'        => [CustomersController::class, 'editCustomer', 'customers.edit'],
+    'customers/{id}/toggle'      => [CustomersController::class, 'toggle', 'customers.edit'],
+    'customers/{id}/ledger'      => [CustomersController::class, 'ledger', 'customers.view'],
     'customers/{id}/statement'   => [CustomersController::class, 'statement', 'customers.view'],
+    'customers/invoices'         => [CustomersController::class, 'customerInvoices', 'customers.view'],
+    'customers/invoices/new'     => [CustomersController::class, 'customerInvoiceNew', 'sales.create'],
+    'customers/invoices/{id}'    => [CustomersController::class, 'customerInvoiceView', 'customers.view'],
 
     'suppliers'                  => [SuppliersController::class, 'index', 'suppliers.view'],
     'suppliers/new'              => [SuppliersController::class, 'newSupplier', 'suppliers.create'],
@@ -190,12 +218,23 @@ return [
     'salesmen/{id}/statement'    => [SalesmenController::class, 'statement', 'salesmen.view'],
     'salesmen/{id}/settle'       => [SalesmenController::class, 'settle', 'salesmen.settle'],
     'salesmen/{id}/bonus'        => [SalesmenController::class, 'bonusFor', 'salesmen.view'],
+
     'salesmen/returns'           => [SalesmenController::class, 'returnsPicker', 'salesmen.view'],
+    'salesmen/goods-issues'      => [SalesmenController::class, 'goodsIssues', 'salesmen.view'],
+    'salesmen/expenses'          => [SalesmenController::class, 'expensesHub', 'salesmen.view'],
+    'salesmen/recovery'          => [SalesmenController::class, 'recoveryHub', 'salesmen.view'],
+    'salesmen/reports'           => [SalesmenController::class, 'reports', 'salesmen.view'],
     'salesmen/{id}/issue'        => [SalesmenController::class, 'issueForm', 'salesmen.settle'],
     'salesmen/product-stock'     => [SalesmenController::class, 'productStock', 'salesmen.settle'],
     'salesmen/{id}/issues/{issue_id}/view' => [SalesmenController::class, 'issueView', 'salesmen.view'],
     'salesmen/bonuses'           => [SalesmenController::class, 'bonuses', 'bonuses.view'],
     'salesmen/bonuses/new'       => [SalesmenController::class, 'bonusNew', 'bonuses.manage'],
+    'salesmen/collections'       => [SalesmenController::class, 'allCollections', 'salesmen.view'],
+    'salesmen/money-collection'  => [SalesmenController::class, 'moneyCollection', 'salesmen.view'],
+    'salesmen/{id}/customers'    => [SalesmenController::class, 'customers', 'salesmen.view'],
+    'salesmen/{id}/deliveries'   => [SalesmenController::class, 'deliveries', 'salesmen.settle'],
+    'salesmen/{id}/deliveries/new' => [SalesmenController::class, 'deliveryNew', 'salesmen.settle'],
+    'salesmen/{id}/remit'        => [SalesmenController::class, 'remit', 'salesmen.settle'],
     'salesmen/{id}/salary'     => [SalesmenController::class, 'salary', 'salesmen.view'],
     'salesmen/{id}/advances'   => [SalesmenController::class, 'advances', 'salesmen.view'],
     'salesmen/{id}/expense'    => [SalesmenController::class, 'expense', 'salesmen.view'],
@@ -215,6 +254,7 @@ return [
     'salesmen/{id}/collections'   => [SalesmenController::class, 'collections', 'salesmen.settle'],
     'salesmen/{id}/pay'          => [SalesmenController::class, 'payToCompany', 'salesmen.settle'],
     'salesmen/{id}/return'       => [SalesmenController::class, 'salesmanReturn', 'salesmen.settle'],
+    'salesmen/{id}/recycle'      => [SalesmenController::class, 'recycle', 'salesmen.settle'],
 
     'sales/orders'               => [SalesController::class, 'orders', 'sales.view'],
     'sales/orders/new'           => [SalesController::class, 'orderNew', 'sales.create'],
@@ -223,7 +263,8 @@ return [
     'sales/invoices/new'         => [SalesController::class, 'invoiceNew', 'sales.create'],
     'sales/invoices/{id}'        => [SalesController::class, 'invoiceView', 'sales.view'],
     'sales/invoices/{id}/reverse'=> [SalesController::class, 'invoiceReverse', 'journal.reverse'],
-    'sales/returns'              => [SalesController::class, 'returns', 'sales.view'],
+    'sales/invoices/{id}/collect'=> [SalesController::class, 'invoiceCollect', 'sales.create'],
+    'sales/invoices/{id}/change-salesman'=> [SalesController::class, 'invoiceChangeSalesman', 'sales.edit'],
     'sales/returns/new'          => [SalesController::class, 'returnNew', 'sales.return'],
     'sales/returns/{id}/reverse' => [SalesController::class, 'returnReverse', 'journal.reverse'],
 
@@ -267,6 +308,7 @@ return [
     'expenses/{id}/reverse'      => [ExpensesController::class, 'expenseReverse', 'journal.reverse'],
     'expenses/categories'        => [ExpensesController::class, 'categories', 'expenses.view'],
     'expenses/categories/new'    => [ExpensesController::class, 'categoryNew', 'expenses.create'],
+    'expenses/categories/{id}/edit' => [ExpensesController::class, 'categoryEdit', 'expenses.create'],
     'expenses/{id}'              => [ExpensesController::class, 'view', 'expenses.view'],
 
     'salary'                     => [SalaryController::class, 'index', 'employees.view'],
@@ -319,6 +361,10 @@ return [
     'payroll/generate'           => [PayrollController::class, 'payrollGenerate', 'payroll.generate'],
     'payroll/{id}/pay'           => [PayrollController::class, 'payrollPay', 'payroll.pay'],
     'payroll/{id}/reverse'       => [PayrollController::class, 'payrollReverse', 'journal.reverse'],
+
+    'salary-payments'            => [SalaryPaymentController::class, 'index', 'employees.view'],
+    'salary-payments/pay'        => [SalaryPaymentController::class, 'pay', 'employees.edit'],
+    'salary-payments/payment-history/{id}' => [SalaryPaymentController::class, 'paymentHistory', 'employees.view'],
 
     'vehicles'                   => [VehiclesController::class, 'index', 'vehicles.view'],
     'vehicles/new'               => [VehiclesController::class, 'vehicleNew', 'vehicles.manage'],

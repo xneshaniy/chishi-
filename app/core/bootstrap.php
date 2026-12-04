@@ -43,9 +43,14 @@ session_start();
 header('X-Content-Type-Options: nosniff');
 header('X-Frame-Options: SAMEORIGIN');
 header('Referrer-Policy: strict-origin-when-cross-origin');
+header('Permissions-Policy: geolocation=(self), camera=(), microphone=()');
+header("Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; manifest-src 'self'; worker-src 'self' blob:; frame-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'; object-src 'none'");
+header_remove('X-Powered-By');
 
 require_once __DIR__ . '/helpers.php';
 require_once __DIR__ . '/Database.php';
+require_once __DIR__ . '/../services/EditPolicy.php';
+require_once __DIR__ . '/../services/CreatePolicy.php';
 require_once __DIR__ . '/Auth.php';
 require_once __DIR__ . '/../services/Accounting.php';
 require_once __DIR__ . '/../services/Inventory.php';
@@ -65,6 +70,7 @@ require_once __DIR__ . '/../services/StaffAttendance.php';
 require_once __DIR__ . '/../services/PeopleDirectory.php';
 require_once __DIR__ . '/../services/PhotoUpload.php';
 require_once __DIR__ . '/../services/ManagementTeam.php';
+require_once __DIR__ . '/../services/CustomerDelivery.php';
 
 /** Render a view inside the app layout. */
 function view(string $name, array $data = [], bool $bare = false): void {
