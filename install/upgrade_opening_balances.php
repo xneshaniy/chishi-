@@ -314,4 +314,156 @@ foreach ($statements as $sql) {
     $pdo->exec($sql);
     $n++;
 }
-echo "opening balances upgrade: ensured $n tables (no existing data touched).\n";
+
+/**
+ * If a table already existed with an older shape, add any missing columns.
+ * Existing rows are preserved; MySQL/SQLite fill the declared defaults.
+ */
+$requiredColumns = [
+    'raw_material_opening_stocks' => [
+        'material_id' => 'INT NOT NULL DEFAULT 0',
+        'opening_quantity' => 'DECIMAL(18,3) NOT NULL DEFAULT 0',
+        'unit' => "VARCHAR(20) NOT NULL DEFAULT 'KG'",
+        'unit_cost' => 'DECIMAL(18,2) NOT NULL DEFAULT 0',
+        'total_value' => 'DECIMAL(18,2) NOT NULL DEFAULT 0',
+        'warehouse_id' => 'INT NULL',
+        'opening_date' => 'DATE NOT NULL',
+        'remarks' => 'VARCHAR(255) NULL',
+        'created_at' => 'DATETIME NULL',
+    ],
+    'finished_goods_opening_stocks' => [
+        'product_id' => 'INT NOT NULL DEFAULT 0',
+        'opening_bundles' => 'DECIMAL(18,3) NOT NULL DEFAULT 0',
+        'opening_packets' => 'DECIMAL(18,3) NOT NULL DEFAULT 0',
+        'cost_per_bundle' => 'DECIMAL(18,2) NOT NULL DEFAULT 0',
+        'total_stock_value' => 'DECIMAL(18,2) NOT NULL DEFAULT 0',
+        'warehouse_id' => 'INT NULL',
+        'opening_date' => 'DATE NOT NULL',
+        'remarks' => 'VARCHAR(255) NULL',
+        'created_at' => 'DATETIME NULL',
+    ],
+    'cash_bank_opening_balances' => [
+        'account_id' => 'INT NOT NULL DEFAULT 0',
+        'opening_balance' => 'DECIMAL(18,2) NOT NULL DEFAULT 0',
+        'balance_type' => "VARCHAR(20) NOT NULL DEFAULT 'cash'",
+        'opening_date' => 'DATE NOT NULL',
+        'remarks' => 'VARCHAR(255) NULL',
+        'created_at' => 'DATETIME NULL',
+    ],
+    'salesman_opening_accounts' => [
+        'salesman_id' => 'INT NOT NULL DEFAULT 0',
+        'opening_stock_issued' => 'DECIMAL(18,3) NOT NULL DEFAULT 0',
+        'stock_currently_held' => 'DECIMAL(18,3) NOT NULL DEFAULT 0',
+        'stock_already_sold' => 'DECIMAL(18,3) NOT NULL DEFAULT 0',
+        'previous_sales_amount' => 'DECIMAL(18,2) NOT NULL DEFAULT 0',
+        'cash_received' => 'DECIMAL(18,2) NOT NULL DEFAULT 0',
+        'bank_received' => 'DECIMAL(18,2) NOT NULL DEFAULT 0',
+        'previous_outstanding_receivable' => 'DECIMAL(18,2) NOT NULL DEFAULT 0',
+        'good_returns' => 'DECIMAL(18,3) NOT NULL DEFAULT 0',
+        'damaged_returns' => 'DECIMAL(18,3) NOT NULL DEFAULT 0',
+        'previous_expenses' => 'DECIMAL(18,2) NOT NULL DEFAULT 0',
+        'other_adjustments' => 'DECIMAL(18,2) NOT NULL DEFAULT 0',
+        'final_outstanding_balance' => 'DECIMAL(18,2) NOT NULL DEFAULT 0',
+        'opening_date' => 'DATE NOT NULL',
+        'remarks' => 'VARCHAR(255) NULL',
+        'created_at' => 'DATETIME NULL',
+    ],
+    'supplier_opening_balances' => [
+        'supplier_id' => 'INT NOT NULL DEFAULT 0',
+        'previous_purchase_balance' => 'DECIMAL(18,2) NOT NULL DEFAULT 0',
+        'total_previous_payments' => 'DECIMAL(18,2) NOT NULL DEFAULT 0',
+        'outstanding_payable' => 'DECIMAL(18,2) NOT NULL DEFAULT 0',
+        'advance_paid' => 'DECIMAL(18,2) NOT NULL DEFAULT 0',
+        'opening_date' => 'DATE NOT NULL',
+        'description' => 'VARCHAR(255) NULL',
+        'created_at' => 'DATETIME NULL',
+    ],
+    'employee_opening_balances' => [
+        'employee_id' => 'INT NOT NULL DEFAULT 0',
+        'previous_advance' => 'DECIMAL(18,2) NOT NULL DEFAULT 0',
+        'advance_already_recovered' => 'DECIMAL(18,2) NOT NULL DEFAULT 0',
+        'outstanding_advance' => 'DECIMAL(18,2) NOT NULL DEFAULT 0',
+        'previous_unpaid_salary' => 'DECIMAL(18,2) NOT NULL DEFAULT 0',
+        'other_outstanding_amounts' => 'DECIMAL(18,2) NOT NULL DEFAULT 0',
+        'opening_date' => 'DATE NOT NULL',
+        'remarks' => 'VARCHAR(255) NULL',
+        'created_at' => 'DATETIME NULL',
+    ],
+    'capital_loans_ledger' => [
+        'category' => "VARCHAR(20) NOT NULL DEFAULT 'asset'",
+        'description' => "VARCHAR(255) NOT NULL DEFAULT ''",
+        'amount' => 'DECIMAL(18,2) NOT NULL DEFAULT 0',
+        'opening_date' => 'DATE NOT NULL',
+        'is_asset' => 'TINYINT(1) NOT NULL DEFAULT 0',
+        'is_liability' => 'TINYINT(1) NOT NULL DEFAULT 0',
+        'related_entity' => 'VARCHAR(100) NULL',
+        'opening_date_full' => 'DATE NULL',
+        'remarks' => 'VARCHAR(255) NULL',
+        'created_at' => 'DATETIME NULL',
+    ],
+    'previous_expenses' => [
+        'category' => "VARCHAR(50) NOT NULL DEFAULT 'Other'",
+        'financial_year' => "VARCHAR(9) NOT NULL DEFAULT ''",
+        'expense_date' => 'DATE NOT NULL',
+        'amount' => 'DECIMAL(18,2) NOT NULL DEFAULT 0',
+        'description' => 'VARCHAR(255) NULL',
+        'payment_source' => "VARCHAR(20) NOT NULL DEFAULT 'cash'",
+        'journal_posted' => 'TINYINT(1) NOT NULL DEFAULT 0',
+        'created_at' => 'DATETIME NULL',
+    ],
+    'opening_balance_summary' => [
+        'opening_date' => 'DATE NOT NULL',
+        'raw_material_value' => 'DECIMAL(18,2) NOT NULL DEFAULT 0',
+        'finished_goods_value' => 'DECIMAL(18,2) NOT NULL DEFAULT 0',
+        'total_cash' => 'DECIMAL(18,2) NOT NULL DEFAULT 0',
+        'total_bank_balance' => 'DECIMAL(18,2) NOT NULL DEFAULT 0',
+        'owner_held_company_funds' => 'DECIMAL(18,2) NOT NULL DEFAULT 0',
+        'total_salesman_stock_value' => 'DECIMAL(18,2) NOT NULL DEFAULT 0',
+        'total_salesman_receivables' => 'DECIMAL(18,2) NOT NULL DEFAULT 0',
+        'total_supplier_payables' => 'DECIMAL(18,2) NOT NULL DEFAULT 0',
+        'total_employee_advances' => 'DECIMAL(18,2) NOT NULL DEFAULT 0',
+        'total_unpaid_salaries' => 'DECIMAL(18,2) NOT NULL DEFAULT 0',
+        'total_loans_receivable' => 'DECIMAL(18,2) NOT NULL DEFAULT 0',
+        'total_loans_payable' => 'DECIMAL(18,2) NOT NULL DEFAULT 0',
+        'total_assets' => 'DECIMAL(18,2) NOT NULL DEFAULT 0',
+        'total_liabilities' => 'DECIMAL(18,2) NOT NULL DEFAULT 0',
+        'opening_capital_equity' => 'DECIMAL(18,2) NOT NULL DEFAULT 0',
+        'reconciled' => 'TINYINT(1) NOT NULL DEFAULT 0',
+        'difference' => 'DECIMAL(18,2) NOT NULL DEFAULT 0',
+        'created_at' => 'DATETIME NULL',
+        'updated_at' => 'DATETIME NULL',
+    ],
+];
+
+$added = 0;
+foreach ($requiredColumns as $table => $cols) {
+    try {
+        if ($driver === 'sqlite') {
+            $existing = [];
+            foreach ($pdo->query("PRAGMA table_info({$table})") as $r) {
+                $existing[] = $r['name'];
+            }
+            if (!$existing) continue;
+            foreach ($cols as $col => $def) {
+                if (!in_array($col, $existing, true)) {
+                    $pdo->exec("ALTER TABLE {$table} ADD COLUMN {$col} {$def}");
+                    $added++;
+                }
+            }
+        } else {
+            $existing = array_column($pdo->query("SHOW COLUMNS FROM `{$table}`")->fetchAll(PDO::FETCH_ASSOC), 'Field');
+            if (!$existing) continue;
+            foreach ($cols as $col => $def) {
+                if (!in_array($col, $existing, true)) {
+                    $def = str_ireplace(['AUTO_INCREMENT', 'PRIMARY KEY'], '', $def);
+                    $pdo->exec("ALTER TABLE `{$table}` ADD COLUMN `{$col}` {$def}");
+                    $added++;
+                }
+            }
+        }
+    } catch (Throwable $e) {
+        fwrite(STDERR, "column check failed for {$table}: " . $e->getMessage() . "\n");
+    }
+}
+
+echo "opening balances upgrade: ensured {$n} tables, added {$added} missing columns (no existing data touched).\n";
