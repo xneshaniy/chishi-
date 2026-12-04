@@ -90,9 +90,15 @@ Target: **https://software.chishtitobaccocompany.com** (Hostinger Premium Web Ho
 
 ## 9 · Updating the ERP later
 
-1. Generate a backup (Settings → Backup → Generate).
-2. Upload only changed files (never overwrite `config/config.php`).
-3. If a new release includes a `database/migrations/` script, run it once via phpMyAdmin (SQL tab) or CLI: `php bin/migrate.php` (when provided). Current release has no incremental migrations — the schema is stable at v1.0.
+1. Generate a backup (Settings → Backup → Generate) and copy `config/config.php` somewhere safe.
+2. Upload the release files, preserving `config/config.php`, `storage/uploads` and `storage/backups` (never overwrite the live config).
+3. Run the idempotent upgrades once, in this order (they only create missing tables/columns and never delete data):
+   ```
+   php install/upgrade_schema_missing.php
+   php install/upgrade_opening_balances.php
+   ```
+   No shell? Import `install/opening_balances_migration.sql` in hPanel → phpMyAdmin (SQL tab) instead; it creates the opening-balance tables only.
+4. Hard-refresh the site (`Ctrl+F5`) so browsers pick up the new JS/CSS.
 
 ## 10 · Troubleshooting
 

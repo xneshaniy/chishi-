@@ -5,8 +5,9 @@
  * Safe to run multiple times (all statements use IF NOT EXISTS).
  *
  * Usage (on the server):  php install/upgrade_opening_balances.php
+ * Web: only from a token-guarded bootstrap that defines OPENING_MIGRATION_WEB.
  */
-if (PHP_SAPI !== 'cli') {
+if (PHP_SAPI !== 'cli' && !defined('OPENING_MIGRATION_WEB')) {
     http_response_code(403);
     exit('CLI only');
 }
