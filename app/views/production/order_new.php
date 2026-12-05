@@ -4,7 +4,7 @@
 <h2><?= __('Make Product') ?><span class="muted" style="font-size:12px;font-weight:400"><?= __('FG enters stock in Packets (1 Bundle = 10 Packets)') ?></span></h2>
 
 <div class="big-fields">
-  <div class="big-field span-2"><label><?= __('Product *') ?></label><select class="f" name="product_id" id="productId" required><option value=""><?= __('— pick product —') ?></option><?php foreach ($products as $p): ?><option value="<?= (int)$p['id'] ?>" data-pack="<?= e($p['pack_size'] ?? '') ?>" data-sku="<?= e($p['sku']) ?>"><?= e($p['sku']) ?> — <?= e($p['name']) ?></option><?php endforeach; ?></select></div>
+  <div class="big-field span-2"><label><?= __('Product *') ?></label><select class="f" name="product_id" id="productId" required data-fg-autocomplete="1" data-search-url="<?= e(url('api/products/search')) ?>" data-empty-text="<?= e(__('No matching finished product found.')) ?>"><option value=""><?= __('— pick product —') ?></option><?php foreach ($products as $p): ?><option value="<?= (int)$p['id'] ?>" data-pack="<?= e($p['pack_size'] ?? '') ?>" data-sku="<?= e($p['sku']) ?>"><?= e($p['sku']) ?> — <?= e($p['name']) ?></option><?php endforeach; ?></select></div>
   <div class="big-field span-2"><label><?= __('Quantity to Produce (Packets) *') ?></label><input class="f" name="qty_planned" id="qtyPlanned" type="number" step="0.001" min="0.001" value="1" required style="font-size:22px;font-weight:800;color:var(--green-deep)"><div class="f-note" id="packHint"><?= __('Stored exactly as Packets. Bundles shown only as an equivalent (1 Bundle = 10 Packets).') ?></div></div>
 </div>
 

@@ -425,18 +425,23 @@ var L = {
   selectRaw: <?= json_encode(__('— Select Raw Material —')) ?>,
   bundles: <?= json_encode(__('Bundles')) ?>,
   deducted: <?= json_encode(__('deducted')) ?>,
-  selectForBom: <?= json_encode(__('Select product and quantity above to calculate raw material consumption.')) ?>
+  selectForBom: <?= json_encode(__('Select product and quantity above to calculate raw material consumption.')) ?>,
+  searchUrl: <?= json_encode(url('api/products/search')) ?>,
+  noProductFound: <?= json_encode(__('No matching finished product found.')) ?>
 };
 
 function addRow() {
   var tr = document.createElement('tr');
-  var opts = products.map(function (p) { return '<option value="' + p.id + '">' + p.label + '</option>'; }).join('');
-  tr.innerHTML = '<td><select class="f prod-select" name="items[product_id][]" required><option value="">' + L.selectProduct + '</option>' + opts + '</select></td>'
+  var opts = products.map(function (p) { return '<option value="' + p.id + '" data-pack="' + (p.pack || '') + '">' + p.label + '</option>'; }).join('');
+  tr.innerHTML = '<td><select class="f prod-select" name="items[product_id][]" required data-fg-autocomplete="1" data-search-url="' + L.searchUrl + '" data-placeholder="' + L.selectProduct + '" data-empty-text="' + L.noProductFound + '"><option value="">' + L.selectProduct + '</option>' + opts + '</select></td>'
     + '<td><input class="f qty-in" style="text-align:right;font-weight:800" type="number" step="0.001" min="0.001" name="items[qty][]" required value="0"><div class="muted row-bundle" style="font-size:11px;margin-top:2px;text-align:right">= 0 ' + L.bundles + '</div></td>'
     + '<td><input class="f" name="items[batch_no][]" placeholder="<?= e(__('e.g. B-' . date('Ymd'))) ?>"></td>'
     + '<td><input class="f" name="items[line_notes][]" placeholder="<?= e(__('optional note')) ?>"></td>'
     + '<td><button type="button" class="btn btn-danger btn-sm" onclick="this.closest(\'tr\').remove();recalc()">✕</button></td>';
   document.querySelector('#itemsTable tbody').appendChild(tr);
+  if (window.initFgProductAutocomplete) {
+    window.initFgProductAutocomplete(tr.querySelector('.prod-select'));
+  }
   recalc();
 }
 
