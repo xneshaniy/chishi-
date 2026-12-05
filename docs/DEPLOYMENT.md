@@ -97,8 +97,25 @@ Target: **https://software.chishtitobaccocompany.com** (Hostinger Premium Web Ho
    php install/upgrade_schema_missing.php
    php install/upgrade_opening_balances.php
    ```
-   No shell? Import `install/opening_balances_migration.sql` in hPanel → phpMyAdmin (SQL tab) instead; it creates the opening-balance tables only.
+   No shell? Use the one-time web deployer below.
 4. Hard-refresh the site (`Ctrl+F5`) so browsers pick up the new JS/CSS.
+
+### 9b · No-SSH update (File Manager + browser)
+
+Use this when SSH/FTP is unavailable. The deployer is token-guarded, keeps
+`config/config.php` and `storage/` data, makes a code backup, runs both
+idempotent upgrades, then deletes the ZIP, the token file and itself.
+
+1. hPanel → **Files → File Manager** → open `public_html/software`.
+2. Upload the release ZIP (e.g. `ctc_erp_full_20261204.zip`) into this folder.
+3. Upload `install/deploy_web.php` **into this same folder** (not into `install/`).
+4. Create `deploy_token.txt` in this folder containing one long random token
+   (the deployment operator provides it).
+5. Open `https://software.chishtitobaccocompany.com/deploy_web.php?token=THE_TOKEN`.
+6. Wait for `DONE — update applied`. Confirm the ZIP, token file and
+   `deploy_web.php` are gone. Keep the generated `deploy_backup_*.zip` until
+   the smoke test passes.
+7. Hard-refresh the site (`Ctrl+F5`).
 
 ## 10 · Troubleshooting
 
