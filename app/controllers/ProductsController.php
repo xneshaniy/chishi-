@@ -139,4 +139,51 @@ final class ProductsController {
         }
         view('products/categories', ['rows' => db_all('SELECT c.*, (SELECT COUNT(*) FROM products p WHERE p.category_id = c.id) AS product_count FROM product_categories c ORDER BY c.name'), 'title' => 'Product Categories']);
     }
+
+    /** AJAX endpoint: search active finished products by name or SKU (PDO prepared statements). */
+    public static function searchApi(): void {
+        if (!headers_sent()) {
+            header('Content-Type: application/json; charset=utf-8');
+        }
+        $q = trim((string)($_GET['q'] ?? ''));
+        if (mb_strlen($q) > 100) {
+            $q = mb_substr($q, 0, 100);
+        }
+        $limit = (int)($_GET['limit'] ?? 50);
+        if ($limit < 1) $limit = 1;
+        if ($limit > 100) $limit = 100;
+
+        $where = ["p.kind = 'finished'", "p.is_active = 1", "COALESCE(p.is_archived, 0) = 0"];
+        $params = [];
+        if ($q !== '') {
+            $escaped = strtr($q, ['\\' => '\\\\', '%' => '\\%', '_' => '\\_']);
+            $like = '%' . $escaped . '%';
+            $where[] = "(p.name LIKE ? ESCAPE '\\' OR p.sku LIKE ? ESCAPE '\\')";
+            $params[] = $like;
+            $params[] = $like;
+        }
+
+        $sql = "SELECT p.id, p.sku, p.name, p.pack_size, u.short AS unit_short
+                FROM products p
+                LEFT JOIN units u ON u.id = p.unit_id
+                WHERE " . implode(' AND ', $where) . "
+                ORDER BY p.name ASC
+                LIMIT " . $limit;
+
+        $rows = db_all($sql, $params);
+        $products = array_map(static function (array $r): array {
+            $sku = (string)($r['sku'] ?? '');
+            $name = (string)($r['name'] ?? '');
+            return [
+                'id' => (int)$r['id'],
+                'sku' => $sku,
+                'name' => $name,
+                'label' => $sku !== '' ? ($sku . ' — ' . $name) : $name,
+                'pack_size' => (string)($r['pack_size'] ?? ''),
+                'unit_short' => (string)($r['unit_short'] ?? ''),
+            ];
+        }, $rows);
+
+        echo json_encode(['ok' => true, 'products' => $products], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    }
 }

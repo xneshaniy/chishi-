@@ -1,8 +1,10 @@
 -- ==========================================================
 -- JUSTI NUMBER ONE ERP - Opening Balances tables (MySQL/MariaDB)
--- Safe to run multiple times: only creates the 9 opening tables.
--- No existing table or row is modified. Foreign keys are omitted on
--- purpose so this can be imported even if referenced tables differ.
+-- Safe to run multiple times: creates the 9 opening tables and only
+-- WIDENS six short status/type columns that caused truncated values
+-- (e.g. 'credit_iss' instead of 'credit_issue'). No row is deleted.
+-- Foreign keys are omitted on purpose so this can be imported even if
+-- referenced tables differ.
 -- Import in hPanel -> phpMyAdmin -> select the database -> Import.
 -- ==========================================================
 
@@ -147,6 +149,30 @@ CREATE TABLE IF NOT EXISTS opening_balance_summary (
   opening_capital_equity DECIMAL(18,2) NOT NULL DEFAULT 0,
   reconciled TINYINT(1) NOT NULL DEFAULT 0,
   difference DECIMAL(18,2) NOT NULL DEFAULT 0,
+  status VARCHAR(20) NOT NULL DEFAULT 'draft',
+  journal_entry_id INT NULL,
+  posting_ref VARCHAR(60) NULL,
+  posted_at DATETIME NULL,
+  posted_by INT NULL,
+  authorized TINYINT(1) NOT NULL DEFAULT 0,
+  auth_reason VARCHAR(255) NULL,
+  reversal_entry_id INT NULL,
+  reversed_at DATETIME NULL,
+  reversal_reason VARCHAR(255) NULL,
+  reversed_by INT NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ==========================================================
+-- Widen columns that were too short for the values the app writes.
+-- MySQL in non-strict mode was truncating issue_type / status values,
+-- which broke Goods Issue accounting. MODIFY is idempotent.
+-- ==========================================================
+ALTER TABLE salesman_issues
+  MODIFY COLUMN status VARCHAR(20) NOT NULL DEFAULT 'posted',
+  MODIFY COLUMN issue_type VARCHAR(20) NOT NULL DEFAULT 'transfer';
+ALTER TABLE payroll          MODIFY COLUMN status VARCHAR(20) NOT NULL DEFAULT 'draft';
+ALTER TABLE purchase_orders  MODIFY COLUMN status VARCHAR(20) NOT NULL DEFAULT 'draft';
+ALTER TABLE purchase_invoices MODIFY COLUMN status VARCHAR(20) NOT NULL DEFAULT 'posted';
+ALTER TABLE sales_invoices   MODIFY COLUMN status VARCHAR(20) NOT NULL DEFAULT 'posted';

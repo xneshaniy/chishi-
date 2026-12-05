@@ -188,6 +188,7 @@ $nav = [
     'openingbalances/capital-loans' => ['settings.fiscal', __('Capital, Loans and Liabilities'), 'dollar'],
     'openingbalances/previous-expenses' => ['settings.fiscal', __('Previous Expenses'), 'history'],
     'openingbalances/summary' => ['settings.fiscal', __('Opening Balance Summary'), 'chart'],
+    'openingbalances/preview' => ['settings.fiscal', __('Preview & Post Opening'), 'approval'],
 
     // 13. Settings
     '__section:more' => [__('Settings'), 'tag'],

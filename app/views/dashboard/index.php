@@ -8,6 +8,7 @@ $pendingMoneyIn = (float)$pendingToday['receipt_amount'] + (float)$pendingToday[
 $pendingTotal = (int)$pendingToday['count'] + (int)$pendingToday['edit_count'];
 ?>
 
+<div class="dash">
 <!-- ═══════════════ TODAY'S LIVE FACTORY SUMMARY ═══════════════ -->
 <div class="card mb-4" style="border:2px solid #0e5a34;border-radius:12px;padding:16px;background:linear-gradient(135deg, #f0fdf4 0%, #ffffff 100%);box-shadow:0 4px 12px rgba(14,90,52,0.08);margin-bottom:18px">
   <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;border-bottom:1px solid #bbf7d0;padding-bottom:10px">
@@ -139,3 +140,4 @@ $pendingTotal = (int)$pendingToday['count'] + (int)$pendingToday['edit_count'];
     <div><div class="h-label" style="font-size:10px"><?= __('Expenses') ?></div><div class="h-value" style="font-size:18px"><?= money($expensesMonth) ?></div></div>
   </div>
 </div>
+</div><!-- /.dash -->

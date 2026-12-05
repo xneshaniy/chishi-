@@ -89,6 +89,7 @@
             <input type="hidden" name="opening_date" value="<?= e($openingDate) ?>">
             <button class="btn btn-primary" type="submit"><?= e(__('Save Summary Snapshot')) ?></button>
         </form>
+        <a class="btn btn-primary" href="<?= e(url('openingbalances/preview', ['opening_date' => $openingDate])) ?>"><?= e(__('Preview & Post Opening Balances')) ?></a>
         <a class="btn btn-outline" href="<?= e(url('openingbalances/raw-material', ['opening_date' => $openingDate])) ?>"><?= e(__('Raw Material')) ?></a>
         <a class="btn btn-outline" href="<?= e(url('openingbalances/finished-goods', ['opening_date' => $openingDate])) ?>"><?= e(__('Finished Goods')) ?></a>
         <a class="btn btn-outline" href="<?= e(url('openingbalances/capital-loans', ['opening_date' => $openingDate])) ?>"><?= e(__('Capital & Loans')) ?></a>

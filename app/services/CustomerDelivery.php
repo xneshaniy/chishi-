@@ -155,7 +155,7 @@ final class CustomerDelivery {
     public static function createInvoiceMirror(int $issueId): int {
         self::ensureSchema();
         $issue = db_one('SELECT * FROM salesman_issues WHERE id = ?', [$issueId]);
-        if (!$issue || $issue['issue_type'] !== 'credit_issue') return 0;
+        if (!$issue || Posting::issueType((string)$issue['issue_type']) !== 'credit_issue') return 0;
         $linked = (int)($issue['sales_invoice_id'] ?? 0);
         if ($linked > 0 && db_val('SELECT 1 FROM sales_invoices WHERE id = ?', [$linked])) {
             self::syncInvoiceBalances($linked);

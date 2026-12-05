@@ -71,6 +71,7 @@ require_once __DIR__ . '/../services/PeopleDirectory.php';
 require_once __DIR__ . '/../services/PhotoUpload.php';
 require_once __DIR__ . '/../services/ManagementTeam.php';
 require_once __DIR__ . '/../services/CustomerDelivery.php';
+require_once __DIR__ . '/../services/OpeningPosting.php';
 
 /** Render a view inside the app layout. */
 function view(string $name, array $data = [], bool $bare = false): void {

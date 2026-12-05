@@ -4,8 +4,11 @@
  *
  * Reads database/schema.mysql.sql and:
  *   - creates any missing tables (CREATE TABLE IF NOT EXISTS),
- *   - adds any missing columns to existing tables (ALTER TABLE ... ADD COLUMN).
- * It never drops a table, drops a column or deletes rows. Safe to run repeatedly.
+ *   - adds any missing columns to existing tables (ALTER TABLE ... ADD COLUMN),
+ *   - widens existing VARCHAR columns whose live length is shorter than the schema
+ *     (e.g. salesman_issues.issue_type VARCHAR(10) → VARCHAR(20), which prevented
+ *     'credit_issue' / 'salesman_return' / 'pending_approval' from being stored).
+ * It never drops a table, drops a column, narrows a column or deletes rows. Safe to run repeatedly.
  *
  * CLI:   php install/upgrade_schema_missing.php
  * Web:   only when a bootstrap file defines OPENING_MIGRATION_WEB (token guarded).
@@ -128,6 +131,7 @@ $existingTables = array_map('strval', $existingTables);
 
 $created = 0;
 $addedColumns = 0;
+$widenedColumns = 0;
 $errors = [];
 
 foreach ($parsed as $table => $info) {
@@ -152,23 +156,48 @@ foreach ($parsed as $table => $info) {
         }
     }
 
-    // Existing table: add missing columns only.
-    $liveColumns = array_column($pdo->query("SHOW COLUMNS FROM `{$table}`")->fetchAll(PDO::FETCH_ASSOC), 'Field');
+    // Existing table: add missing columns, and widen VARCHAR columns that are
+    // shorter than the current schema (never narrow: that could truncate data).
+    $liveColumns = [];
+    foreach ($pdo->query("SHOW COLUMNS FROM `{$table}`")->fetchAll(PDO::FETCH_ASSOC) as $lc) {
+        $liveColumns[(string)$lc['Field']] = $lc;
+    }
     foreach ($info['columns'] as $col => $def) {
-        if (in_array($col, $liveColumns, true) || $def === '') {
+        if ($def === '') {
             continue;
         }
-        try {
-            $pdo->exec("ALTER TABLE `{$table}` ADD COLUMN `{$col}` {$def}");
-            $addedColumns++;
-            echo "added column {$table}.{$col}\n";
-        } catch (Throwable $e) {
-            // A too-strict definition should never abort the whole upgrade.
-            $errors[] = "alter {$table}.{$col}: " . $e->getMessage();
-            echo "FAILED alter {$table}.{$col}: " . $e->getMessage() . "\n";
+        if (!isset($liveColumns[$col])) {
+            try {
+                $pdo->exec("ALTER TABLE `{$table}` ADD COLUMN `{$col}` {$def}");
+                $addedColumns++;
+                echo "added column {$table}.{$col}\n";
+            } catch (Throwable $e) {
+                // A too-strict definition should never abort the whole upgrade.
+                $errors[] = "alter {$table}.{$col}: " . $e->getMessage();
+                echo "FAILED alter {$table}.{$col}: " . $e->getMessage() . "\n";
+            }
+            continue;
+        }
+
+        // Widen only: schema VARCHAR(n) longer than the live column.
+        if (preg_match('/^VARCHAR\((\d+)\)/i', $def, $want)
+            && preg_match('/^varchar\((\d+)\)/i', (string)$liveColumns[$col]['Type'], $live)) {
+            $wantLen = (int)$want[1];
+            $liveLen = (int)$live[1];
+            if ($wantLen > $liveLen) {
+                try {
+                    $pdo->exec("ALTER TABLE `{$table}` MODIFY COLUMN `{$col}` {$def}");
+                    $widenedColumns++;
+                    echo "widened column {$table}.{$col}: varchar({$liveLen}) -> varchar({$wantLen})\n";
+                } catch (Throwable $e) {
+                    $errors[] = "widen {$table}.{$col}: " . $e->getMessage();
+                    echo "FAILED widen {$table}.{$col}: " . $e->getMessage() . "\n";
+                }
+            }
         }
     }
 }
 
 echo "schema upgrade: created {$created} tables, added {$addedColumns} columns, "
-    . count($errors) . " problem(s). Existing data was not modified.\n";
+    . "widened {$widenedColumns} columns, " . count($errors) . " problem(s). "
+    . "No existing data was deleted.\n";

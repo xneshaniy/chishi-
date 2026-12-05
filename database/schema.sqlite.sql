@@ -830,7 +830,7 @@ CREATE TABLE payroll (
   loan_deduction DECIMAL(18,2) NOT NULL DEFAULT 0,
   net_pay DECIMAL(18,2) NOT NULL DEFAULT 0,
   account_id INT NULL,
-  status VARCHAR(10) NOT NULL DEFAULT 'draft',   -- draft|pending_approval|paid|reversed
+  status VARCHAR(20) NOT NULL DEFAULT 'draft',   -- draft|pending_approval|paid|reversed
   journal_entry_id INT NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, amount_paid DECIMAL(18,2) NOT NULL DEFAULT 0,
   CONSTRAINT fk_pay_emp FOREIGN KEY (employee_id) REFERENCES employees(id) ON DELETE CASCADE
@@ -1014,6 +1014,17 @@ CREATE TABLE opening_balance_summary (
   opening_capital_equity DECIMAL(18,2) NOT NULL DEFAULT 0,
   reconciled TINYINT(1) NOT NULL DEFAULT 0,
   difference DECIMAL(18,2) NOT NULL DEFAULT 0,
+  status VARCHAR(20) NOT NULL DEFAULT 'draft',
+  journal_entry_id INT NULL,
+  posting_ref VARCHAR(60) NULL,
+  posted_at DATETIME NULL,
+  posted_by INT NULL,
+  authorized TINYINT(1) NOT NULL DEFAULT 0,
+  auth_reason VARCHAR(255) NULL,
+  reversal_entry_id INT NULL,
+  reversed_at DATETIME NULL,
+  reversal_reason VARCHAR(255) NULL,
+  reversed_by INT NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NULL
 );
@@ -1156,7 +1167,7 @@ CREATE TABLE purchase_invoices (
   discount DECIMAL(18,2) NOT NULL DEFAULT 0,
   tax DECIMAL(18,2) NOT NULL DEFAULT 0,
   total DECIMAL(18,2) NOT NULL DEFAULT 0,
-  status VARCHAR(10) NOT NULL DEFAULT 'posted',       -- posted|reversed
+  status VARCHAR(20) NOT NULL DEFAULT 'posted',       -- posted|reversed
   journal_entry_id INT NULL,
   created_by INT NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, payment_status VARCHAR(10) NOT NULL DEFAULT 'unpaid', amount_paid DECIMAL(18,2) NOT NULL DEFAULT 0, cash_account_id INT NULL,
@@ -1196,7 +1207,7 @@ CREATE TABLE purchase_orders (
   supplier_id INT NOT NULL,
   order_date DATE NOT NULL,
   expected_date DATE NULL,
-  status VARCHAR(12) NOT NULL DEFAULT 'draft',     -- draft|approved|received|cancelled
+  status VARCHAR(20) NOT NULL DEFAULT 'draft',     -- draft|approved|received|cancelled
   subtotal DECIMAL(18,2) NOT NULL DEFAULT 0,
   tax DECIMAL(18,2) NOT NULL DEFAULT 0,
   total DECIMAL(18,2) NOT NULL DEFAULT 0,
@@ -1303,7 +1314,7 @@ CREATE TABLE sales_invoices (
           cost_total DECIMAL(18,2) NOT NULL DEFAULT 0,
           authorized_by INT NULL,
           bonus_scheme VARCHAR(100) NULL,
-          status VARCHAR(10) NOT NULL DEFAULT 'posted',
+          status VARCHAR(20) NOT NULL DEFAULT 'posted',
           journal_entry_id INT NULL,
           salesman_issue_id INT NULL,
           paid_amount DECIMAL(18,2) NOT NULL DEFAULT 0,
@@ -1458,8 +1469,8 @@ CREATE TABLE salesman_issues (
   salesman_id INT NOT NULL,
   from_warehouse_id INT NOT NULL,
   date DATE NOT NULL,
-  status VARCHAR(10) NOT NULL DEFAULT 'posted',      -- pending_approval|posted|reversed
-  issue_type VARCHAR(10) NOT NULL DEFAULT 'transfer',  -- transfer|credit_issue
+  status VARCHAR(20) NOT NULL DEFAULT 'posted',      -- pending_approval|posted|reversed
+  issue_type VARCHAR(20) NOT NULL DEFAULT 'transfer',  -- transfer|credit_issue
   total_payable DECIMAL(18,2) NOT NULL DEFAULT 0,
   total_bonus_cost DECIMAL(18,2) NOT NULL DEFAULT 0,
   journal_entry_id INT NULL,

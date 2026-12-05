@@ -16,15 +16,23 @@ final class CapitalController {
         $drawId = Accounting::accountId('DRAWINGS');
         $capNet = (float)(db_one("SELECT COALESCE(SUM(l.credit - l.debit),0) AS net FROM journal_lines l JOIN journal_entries e ON e.id=l.entry_id WHERE e.status IN ('posted','reversed') AND l.account_id = ?", [$capId])['net'] ?? 0);
         $drawNet = (float)(db_one("SELECT COALESCE(SUM(l.debit - l.credit),0) AS net FROM journal_lines l JOIN journal_entries e ON e.id=l.entry_id WHERE e.status IN ('posted','reversed') AND l.account_id = ?", [$drawId])['net'] ?? 0);
-        $invested = (float)(db_val("SELECT COALESCE(SUM(l.credit - l.debit),0) FROM journal_lines l JOIN journal_entries e ON e.id=l.entry_id WHERE e.status IN ('posted','reversed') AND l.account_id = ? AND e.reference_type = 'capital_investment'", [$capId]) ?? 0);
-        $withdrawn = (float)(db_val("SELECT COALESCE(SUM(l.debit - l.credit),0) FROM journal_lines l JOIN journal_entries e ON e.id=l.entry_id WHERE e.status IN ('posted','reversed') AND l.account_id = ? AND e.reference_type = 'capital_drawing'", [$drawId]) ?? 0);
+        $invested = (float)(db_val("SELECT COALESCE(SUM(l.credit - l.debit),0) FROM journal_lines l JOIN journal_entries e ON e.id=l.entry_id WHERE e.status IN ('posted','reversed') AND l.account_id = ? AND e.reference_type IN ('capital_investment','OPENING_BALANCE')", [$capId]) ?? 0);
+        $withdrawn = (float)(db_val("SELECT COALESCE(SUM(l.debit - l.credit),0) FROM journal_lines l JOIN journal_entries e ON e.id=l.entry_id WHERE e.status IN ('posted','reversed') AND l.account_id = ? AND e.reference_type IN ('capital_drawing','OPENING_BALANCE')", [$drawId]) ?? 0);
         $transactions = db_all("SELECT e.id, e.date, e.reference_type, e.memo, e.created_by, e.posted_at,
-                (SELECT COALESCE(SUM(l.debit),0) FROM journal_lines l WHERE l.entry_id = e.id) AS amount,
-                (SELECT a.name FROM journal_lines l2 JOIN chart_of_accounts a ON a.id = l2.account_id WHERE l2.entry_id = e.id AND a.type = 'asset' LIMIT 1) AS cash_account,
+                CASE
+                    WHEN e.reference_type = 'OPENING_BALANCE' THEN COALESCE((SELECT SUM(ABS(l.debit - l.credit)) FROM journal_lines l WHERE l.entry_id = e.id AND l.account_id IN (?, ?)), 0)
+                    ELSE (SELECT COALESCE(SUM(l.debit),0) FROM journal_lines l WHERE l.entry_id = e.id)
+                END AS amount,
+                CASE
+                    WHEN e.reference_type = 'OPENING_BALANCE' THEN 'Opening Balance'
+                    ELSE (SELECT a.name FROM journal_lines l2 JOIN chart_of_accounts a ON a.id = l2.account_id WHERE l2.entry_id = e.id AND a.type = 'asset' LIMIT 1)
+                END AS cash_account,
                 (SELECT full_name FROM users WHERE id = e.created_by) AS actor
             FROM journal_entries e
-            WHERE e.reference_type IN ('capital_investment','capital_drawing') AND e.status IN ('posted','reversed')
-            ORDER BY e.date DESC, e.id DESC LIMIT 100");
+            WHERE e.status IN ('posted','reversed')
+              AND (e.reference_type IN ('capital_investment','capital_drawing')
+                   OR (e.reference_type = 'OPENING_BALANCE' AND EXISTS (SELECT 1 FROM journal_lines l3 WHERE l3.entry_id = e.id AND l3.account_id IN (?, ?))))
+            ORDER BY e.date DESC, e.id DESC LIMIT 100", [$capId, $drawId, $capId, $drawId]);
         $accounts = db_all("SELECT id, name, type FROM cash_bank_accounts WHERE is_active = 1 ORDER BY type, name");
         view('capital/index', [
             'capNet' => $capNet, 'drawNet' => $drawNet,

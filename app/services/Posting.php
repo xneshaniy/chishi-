@@ -900,13 +900,31 @@ final class Posting {
      * for credit_issue also posts the journal + salesman ledger (payable at issue rate, bonus at zero charge).
      * Exactly-once via: status flip + stock-movement marker + journal guard.
      */
+    /**
+     * Canonical issue_type for a salesman issue/return. MySQL in non-strict mode silently truncates
+     * short VARCHAR columns ('credit_issue' → 'credit_iss', 'salesman_return' → 'salesman_re'), so the
+     * stored alias and the canonical value must both be accepted.
+     */
+    public static function issueType(string $type): string {
+        $t = trim($type);
+        if ($t === '') return 'transfer';
+        if (str_starts_with($t, 'credit')) return 'credit_issue';
+        if (str_starts_with($t, 'salesman_re')) return 'salesman_return';
+        return $t;
+    }
+
     public static function postSalesmanIssue(int $issueId): void {
         $issue = db_one('SELECT * FROM salesman_issues WHERE id = ?', [$issueId]);
         if (!$issue) throw new RuntimeException(__('Salesman issue not found'));
         if ($issue['status'] === 'reversed') throw new RuntimeException(__('Issue was rejected/reversed.'));
         if ($issue['status'] === 'pending_approval') throw new RuntimeException(__('Issue is awaiting Owner/Admin approval — approve it in the Admin Console first.'));
-        if ((int)db_val("SELECT COUNT(*) FROM stock_movements WHERE ref_type = 'salesman_issue' AND ref_id = ?", [$issueId]) > 0) return; // exactly once
-        $type = $issue['issue_type'];
+        $type = self::issueType((string)$issue['issue_type']);
+        $stockPosted = (int)db_val("SELECT COUNT(*) FROM stock_movements WHERE ref_type = 'salesman_issue' AND ref_id = ?", [$issueId]) > 0;
+        // Accounting must also run exactly once — but it can be missing even when the stock already moved
+        // (legacy rows written with a truncated issue_type were never journaled/mirrored). The journal carries
+        // an idem_key and mirror/ledger rows are only inserted when absent, so a re-run is safe.
+        $needsAccounting = $type === 'credit_issue' && (empty($issue['journal_entry_id']) || (float)$issue['total_payable'] <= 0);
+        if ($stockPosted && !$needsAccounting) return; // exactly once
 
         $items = db_all('SELECT * FROM salesman_issue_items WHERE issue_id = ?', [$issueId]);
         if (!$items) throw new RuntimeException(__('Issue has no items.'));
@@ -914,9 +932,11 @@ final class Posting {
         $destWh = (int)($sm['warehouse_id'] ?: 0);
         if (!$destWh) throw new RuntimeException(__('Salesman has no van warehouse.'));
 
-        Database::transaction(function () use ($issue, $items, $issueId, $destWh, $sm, $type) {
+        Database::transaction(function () use ($issue, $items, $issueId, $destWh, $sm, $type, $stockPosted) {
             // Flip to posted inside the same transaction so a failed post can never leave a half-posted record
-            db_exec("UPDATE salesman_issues SET status = 'posted' WHERE id = ? AND status != 'posted'", [$issueId]);
+            // Keep the stored type canonical (legacy rows may hold a truncated alias)
+        db_exec('UPDATE salesman_issues SET issue_type = ? WHERE id = ? AND issue_type <> ?', [$type, $issueId, $type]);
+        db_exec("UPDATE salesman_issues SET status = 'posted' WHERE id = ? AND status != 'posted'", [$issueId]);
             $payable = 0.0; $bonusCost = 0.0; $paidCost = 0.0;
             $q = db()->prepare('UPDATE salesman_issue_items SET bonus_cost = ? WHERE id = ?');
             foreach ($items as $it) {
@@ -927,17 +947,23 @@ final class Posting {
                 $linePayable = round($paid * $issueRate, 2);
                 $payable += $linePayable;
                 // Stock out of source warehouse — bonus carried at zero issue value but full cost
-                $avgCost = Inventory::avgCost((int)$it['product_id'], (int)$issue['from_warehouse_id']);
-                // Move paid portion
-                if ($paid > 0) {
-                    Inventory::transfer((int)$it['product_id'], (int)$issue['from_warehouse_id'], $destWh, $paid, 'salesman_issue_out', 'salesman_issue_in', 'salesman_issue', $issueId);
-                    $paidCost += round($avgCost * $paid, 2);
+                if ($stockPosted) {
+                    // Stock already moved earlier: recover the recorded unit cost instead of moving it again.
+                    $unitCost = (float)db_val("SELECT unit_cost FROM stock_movements WHERE ref_type = 'salesman_issue' AND ref_id = ? AND product_id = ? AND type = 'salesman_issue_out' ORDER BY id LIMIT 1", [$issueId, (int)$it['product_id']]);
+                    if ($unitCost <= 0) $unitCost = Inventory::avgCost((int)$it['product_id'], (int)$issue['from_warehouse_id']);
+                } else {
+                    $unitCost = Inventory::avgCost((int)$it['product_id'], (int)$issue['from_warehouse_id']);
+                    // Move paid portion
+                    if ($paid > 0) {
+                        Inventory::transfer((int)$it['product_id'], (int)$issue['from_warehouse_id'], $destWh, $paid, 'salesman_issue_out', 'salesman_issue_in', 'salesman_issue', $issueId);
+                    }
+                    if ($bonus > 0) {
+                        Inventory::transfer((int)$it['product_id'], (int)$issue['from_warehouse_id'], $destWh, $bonus, 'salesman_issue_out', 'salesman_issue_in', 'salesman_issue', $issueId);
+                    }
                 }
-                if ($bonus > 0) {
-                    Inventory::transfer((int)$it['product_id'], (int)$issue['from_warehouse_id'], $destWh, $bonus, 'salesman_issue_out', 'salesman_issue_in', 'salesman_issue', $issueId);
-                    $bonusCost += round($avgCost * $bonus, 2);
-                }
-                $q->execute([round($avgCost * $bonus, 2), $it['id']]);
+                $paidCost += round($unitCost * $paid, 2);
+                $bonusCost += round($unitCost * $bonus, 2);
+                $q->execute([round($unitCost * $bonus, 2), $it['id']]);
                 db_exec('UPDATE salesman_issue_items SET line_payable = ? WHERE id = ?', [$linePayable, $it['id']]);
             }
             db_exec('UPDATE salesman_issues SET total_payable = ?, total_bonus_cost = ? WHERE id = ?', [$type === 'credit_issue' ? $payable : 0.0, $bonusCost, $issueId]);
@@ -961,10 +987,12 @@ final class Posting {
                 db_exec('UPDATE salesman_issues SET journal_entry_id = ? WHERE id = ?', [$journalId, $issueId]);
                 // Every credit issue is also a credit Sales Invoice for the customer.
                 CustomerDelivery::createInvoiceMirror((int)$issueId);
-                // Salesman ledger (running balance)
-                $prev = (float)db_val('SELECT balance FROM salesman_ledger WHERE salesman_id = ? ORDER BY id DESC LIMIT 1', [(int)$sm['id']]);
-                $entryNo = db_val('SELECT entry_no FROM journal_entries WHERE id = ?', [$journalId]);
-                db_insert('salesman_ledger', ['salesman_id' => (int)$sm['id'], 'date' => $issue['date'], 'doc_type' => 'issue', 'doc_id' => $issueId, 'doc_no' => $entryNo, 'debit' => $payable, 'credit' => 0, 'balance' => round($prev + $payable, 2), 'notes' => 'Credit issue', 'created_by' => $_SESSION['user_id'] ?? null, 'created_at' => now_local()]);
+                // Salesman ledger (running balance) — one row per issue, ever
+                if ((int)db_val("SELECT COUNT(*) FROM salesman_ledger WHERE doc_type = 'issue' AND doc_id = ?", [$issueId]) === 0) {
+                    $prev = (float)db_val('SELECT balance FROM salesman_ledger WHERE salesman_id = ? ORDER BY id DESC LIMIT 1', [(int)$sm['id']]);
+                    $entryNo = db_val('SELECT entry_no FROM journal_entries WHERE id = ?', [$journalId]);
+                    db_insert('salesman_ledger', ['salesman_id' => (int)$sm['id'], 'date' => $issue['date'], 'doc_type' => 'issue', 'doc_id' => $issueId, 'doc_no' => $entryNo, 'debit' => $payable, 'credit' => 0, 'balance' => round($prev + $payable, 2), 'notes' => 'Credit issue', 'created_by' => $_SESSION['user_id'] ?? null, 'created_at' => now_local()]);
+                }
             } elseif ($type === 'transfer') {
                 // Transfer: stock only, no journal, no payable
                 db_exec("UPDATE salesman_issues SET issue_type = 'transfer' WHERE id = ?", [$issueId]);
@@ -985,7 +1013,7 @@ final class Posting {
      */
     public static function postSalesmanReturn(int $returnId): void {
         $ret = db_one('SELECT * FROM salesman_issues WHERE id = ?', [$returnId]);
-        if (!$ret || $ret['issue_type'] !== 'salesman_return') throw new RuntimeException(__('Return not found'));
+        if (!$ret || self::issueType((string)$ret['issue_type']) !== 'salesman_return') throw new RuntimeException(__('Return not found'));
         if (!empty($ret['journal_entry_id'])) return; // exactly once
         if ((int)db_val("SELECT COUNT(*) FROM stock_movements WHERE ref_type = 'salesman_return' AND ref_id = ?", [$returnId]) > 0) return;
         $items = db_all('SELECT * FROM salesman_issue_items WHERE issue_id = ?', [$returnId]);

@@ -826,3 +826,110 @@ label.f{letter-spacing:.035em}
   .erp-modal-actions .btn{min-height:46px}
   input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),select,textarea{font-size:16px!important}
 }
+
+/* ============================================================
+   DASHBOARD REFINED v4 — scoped .dash redesign (no data change)
+   ============================================================ */
+.dash{--dash-gap:14px;max-width:1320px;margin:0 auto;padding:2px 2px 24px}
+.dash>.card,.dash>.panel,.dash>.stat-strip,.dash>.attn-panel,.dash>.section-head,.dash>.hero-card,.dash>.mb-4{margin-left:0;margin-right:0}
+
+/* Section rhythm */
+.dash .section-head{margin:22px 4px 12px!important}
+.dash .section-head h3{font-size:12px!important;letter-spacing:.12em!important}
+
+/* KPI strip / chips */
+.dash .stat-strip{gap:var(--dash-gap)!important;margin-bottom:var(--dash-gap)!important}
+.dash .stat-chip{position:relative;border-radius:16px!important;padding:14px 15px!important;transition:transform .16s ease,box-shadow .16s ease,border-color .16s ease;will-change:transform}
+.dash .stat-chip:hover{transform:translateY(-3px);box-shadow:0 14px 30px rgba(10,40,24,.12)!important}
+.dash .stat-chip .sc-lbl{font-size:10.5px!important;letter-spacing:.07em!important;margin-bottom:2px;line-height:1.3}
+.dash .stat-chip .sc-val{font-size:23px!important;line-height:1.15;margin-top:5px!important;letter-spacing:-.02em}
+.dash .stat-chip .sc-sub{font-size:11px!important;line-height:1.4;margin-top:5px!important}
+.dash a.stat-chip{text-decoration:none!important}
+
+/* Today's Live Factory Summary card */
+.dash .card.mb-4{border-radius:18px!important;padding:18px!important;margin-bottom:var(--dash-gap)!important;box-shadow:0 6px 20px rgba(14,90,52,.08)!important}
+.dash .card.mb-4 h2{font-size:18px!important;letter-spacing:-.01em!important}
+.dash .card.mb-4 .stat-strip{margin-top:6px!important}
+
+/* Panels */
+.dash .panel{border-radius:16px!important;padding:16px 17px!important;margin-bottom:var(--dash-gap)!important;box-shadow:var(--shadow-sm)}
+.dash .panel h2{font-size:15px!important;letter-spacing:-.01em!important}
+
+/* Attention panel */
+.dash .attn-panel{gap:var(--dash-gap)!important}
+.dash .attn-item{border-radius:14px!important;padding:14px!important;transition:border-color .16s ease,box-shadow .16s ease,transform .16s ease}
+.dash .attn-item:hover{transform:translateY(-2px);box-shadow:0 10px 24px rgba(10,40,24,.10)!important}
+.dash .attn-item .attn-t{font-size:13px!important;letter-spacing:-.01em}
+.dash .attn-item .attn-s{font-size:12px!important;line-height:1.45}
+
+/* Cash & Bank table polish */
+.dash .tbl thead th{font-size:10.5px!important}
+.dash .tbl td,.dash .tbl th{padding-top:9px;padding-bottom:9px}
+
+/* Buttons in dashboard */
+.dash .btn-sm{border-radius:10px!important;padding:7px 12px!important;font-weight:600!important}
+
+/* "This Month" hero */
+.dash .hero-card.dark{border-radius:18px!important;margin-top:var(--dash-gap)!important;padding:18px 20px!important;box-shadow:0 14px 32px rgba(7,45,27,.24)!important}
+
+/* ---------- Responsive / mobile ---------- */
+@media (max-width:900px){
+  .dash{padding:0 0 18px}
+  .dash .card.mb-4{padding:15px!important}
+  .dash .card.mb-4>div:first-child{margin-bottom:12px!important}
+  .dash .attn-panel{grid-template-columns:1fr!important}
+  .dash .section-head{margin:18px 2px 10px!important;flex-wrap:wrap}
+  .dash .stat-strip{grid-template-columns:repeat(2,1fr)!important;gap:10px!important}
+  .dash .stat-chip .sc-val{font-size:20px!important}
+  .dash .stat-chip{padding:12px 13px!important}
+  .dash .hero-card.dark{gap:14px!important;padding:15px 16px!important}
+  .dash .hero-card.dark>div:first-child{min-width:0!important;width:100%}
+  .dash .btn-sm{min-height:40px!important;padding:9px 12px!important}
+}
+@media (max-width:520px){
+  .dash .stat-strip{grid-template-columns:1fr 1fr!important}
+  .dash .card.mb-4 .stat-strip{grid-template-columns:1fr!important}
+  .dash .stat-chip .sc-val{font-size:19px!important}
+  .dash .tbl{font-size:12px}
+}
+@media (max-width:380px){
+  .dash .stat-strip{grid-template-columns:1fr!important}
+}
+
+/* Respect reduced motion */
+@media (prefers-reduced-motion:reduce){
+  .dash .stat-chip,.dash .stat-chip:hover,.dash .attn-item,.dash .attn-item:hover,.dash .card,.dash .hero-card{transition:none!important;transform:none!important}
+}
+
+
+/* ---------- Searchable Finished Product Autocomplete ---------- */
+.fg-ac-wrap{position:relative;width:100%;min-width:170px}
+.fg-ac-native{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;overflow:hidden!important;clip:rect(0,0,0,0)!important;white-space:nowrap!important;border:0!important;pointer-events:none!important;opacity:0!important}
+.fg-ac-input-wrap{position:relative;display:flex;align-items:center;width:100%}
+.fg-ac-input{width:100%;padding-inline-end:52px!important;text-overflow:ellipsis;background:#fff}
+.fg-ac-input.is-invalid{border-color:var(--red)!important;box-shadow:0 0 0 3px rgba(179,38,30,.15)!important}
+.fg-ac-controls{position:absolute;inset-inline-end:8px;top:50%;transform:translateY(-50%);display:inline-flex;align-items:center;gap:4px;pointer-events:none}
+.fg-ac-clear{pointer-events:auto;border:none;background:transparent;color:var(--muted);cursor:pointer;font-size:15px;line-height:1;padding:2px 5px;border-radius:6px;display:none}
+.fg-ac-clear:hover{background:#eef3ef;color:var(--charcoal)}
+.fg-ac-wrap.has-value .fg-ac-clear{display:inline-flex;align-items:center;justify-content:center}
+.fg-ac-spinner{width:14px;height:14px;border:2px solid var(--line);border-top-color:var(--brand);border-radius:50%;animation:fgAcSpin .65s linear infinite;display:none}
+.fg-ac-wrap.is-loading .fg-ac-spinner{display:inline-block}
+.fg-ac-wrap.is-loading .fg-ac-caret{display:none}
+.fg-ac-caret{color:var(--muted);display:inline-flex;align-items:center;transition:transform .15s ease}
+.fg-ac-wrap.is-open .fg-ac-caret{transform:rotate(180deg);color:var(--brand)}
+@keyframes fgAcSpin{to{transform:rotate(360deg)}}
+
+.fg-ac-menu{position:fixed;z-index:9999;background:#fff;border:1px solid var(--line-strong);border-radius:var(--radius-sm);box-shadow:var(--shadow);max-height:280px;overflow-y:auto;padding:4px;display:none;overscroll-behavior:contain}
+.fg-ac-menu.is-open{display:block}
+.fg-ac-item{padding:8px 10px;border-radius:7px;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13.5px;color:var(--text-primary);line-height:1.35}
+.fg-ac-item:hover,.fg-ac-item.is-active{background:var(--brand-soft);color:var(--brand-dark)}
+.fg-ac-item.is-selected{font-weight:700;background:#f0f7f2}
+.fg-ac-item.is-selected.is-active{background:var(--brand-soft)}
+.fg-ac-name{flex:1;min-width:0;word-break:break-word}
+.fg-ac-sku{font-family:var(--font-mono);font-size:11px;color:var(--muted);background:#f3f6f4;border:1px solid var(--line);padding:1px 6px;border-radius:5px;flex-shrink:0}
+.fg-ac-mark{background:#fef08a;color:#172019;font-weight:700;border-radius:2px;padding:0 1px}
+.fg-ac-empty,.fg-ac-loading-row{padding:12px 10px;text-align:center;font-size:13px;color:var(--muted);display:flex;align-items:center;justify-content:center;gap:8px}
+@media (max-width:640px){
+  .fg-ac-item{padding:10px 12px;font-size:14px}
+  .fg-ac-input{min-height:40px}
+}

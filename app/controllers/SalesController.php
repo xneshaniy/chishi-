@@ -250,7 +250,12 @@ final class SalesController {
                 });
 
                 flash('success', __('Goods issued to salesman. Stock transferred and salesman records updated. No payment is required now.'));
-                redirect('sales/invoices/' . (int)$invoiceId);
+                // A Goods Issue is not always a customer sales invoice (free / rate-0 issues have no mirror).
+                // Open the Goods Issue record itself instead of a false "Invoice not found."
+                if ((int)$invoiceId > 0) {
+                    redirect('sales/invoices/' . (int)$invoiceId);
+                }
+                redirect('salesmen/' . (int)$salesmanId . '/issues/' . (int)$issueId . '/view');
             } catch (Throwable $e) {
                 error_log('Sales invoice failed: ' . $e->getMessage());
                 flash('error', __('Invoice failed: ') . $e->getMessage());

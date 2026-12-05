@@ -17,11 +17,12 @@
     <thead><tr><th><?= __('Date') ?></th><th><?= __('Type') ?></th><th><?= __('Cash/Bank') ?></th><th class="num"><?= __('Amount') ?></th><th><?= __('Notes') ?></th><th><?= __('Recorded By') ?></th></tr></thead>
     <tbody>
       <?php foreach ($transactions as $t):
+        $isOpening = $t['reference_type'] === 'OPENING_BALANCE';
         $isInvest = $t['reference_type'] === 'capital_investment';
       ?>
       <tr>
         <td><?= date_display($t['date']) ?></td>
-        <td><span class="badge <?= $isInvest ? 'green' : 'red' ?>"><?= $isInvest ? __('Investment') : __('Drawing') ?></span></td>
+        <td><span class="badge <?= $isOpening ? 'amber' : ($isInvest ? 'green' : 'red') ?>"><?= $isOpening ? __('Opening Balance') : ($isInvest ? __('Investment') : __('Drawing')) ?></span></td>
         <td><?= e($t['cash_account'] ?? '—') ?></td>
         <td class="num"><?= money((float)$t['amount'], false) ?></td>
         <td><?= e($t['memo']) ?></td>

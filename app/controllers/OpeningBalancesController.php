@@ -32,6 +32,7 @@ final class OpeningBalancesController {
 
         if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             require_post(); csrf_verify();
+            self::guardPosted($openingDate);
             $errors = [];
 
             Database::transaction(function () use ($openingDate, $materials, &$errors) {
@@ -87,6 +88,7 @@ final class OpeningBalancesController {
 
         if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             require_post(); csrf_verify();
+            self::guardPosted($openingDate);
             $errors = [];
 
             Database::transaction(function () use ($openingDate, $products, &$errors) {
@@ -147,6 +149,7 @@ final class OpeningBalancesController {
 
         if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             require_post(); csrf_verify();
+            self::guardPosted($openingDate);
             $errors = [];
 
             Database::transaction(function () use ($openingDate, $accounts, &$errors) {
@@ -195,6 +198,7 @@ final class OpeningBalancesController {
 
         if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             require_post(); csrf_verify();
+            self::guardPosted($openingDate);
             $errors = [];
 
             Database::transaction(function () use ($openingDate, $salesmen, &$errors) {
@@ -266,6 +270,7 @@ final class OpeningBalancesController {
 
         if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             require_post(); csrf_verify();
+            self::guardPosted($openingDate);
             $errors = [];
 
             Database::transaction(function () use ($openingDate, $suppliers, &$errors) {
@@ -320,6 +325,7 @@ final class OpeningBalancesController {
 
         if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             require_post(); csrf_verify();
+            self::guardPosted($openingDate);
             $errors = [];
 
             Database::transaction(function () use ($openingDate, $employees, &$errors) {
@@ -386,6 +392,7 @@ final class OpeningBalancesController {
 
         if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             require_post(); csrf_verify();
+            self::guardPosted($openingDate);
             $errors = [];
 
             Database::transaction(function () use ($openingDate, &$errors) {
@@ -465,6 +472,7 @@ final class OpeningBalancesController {
 
         if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             require_post(); csrf_verify();
+            self::guardPosted($openingDate);
             $errors = [];
 
             $category = inp('exp_category');
@@ -558,6 +566,7 @@ final class OpeningBalancesController {
 
         if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             require_post(); csrf_verify();
+            self::guardPosted($openingDate);
 
             $payload = [
                 'raw_material_value' => $rawMaterialValue,
@@ -622,5 +631,68 @@ final class OpeningBalancesController {
             'reconciled' => $reconciled,
             'title' => __('Opening Balance Summary'),
         ]);
+    }
+
+    /* ============ Preview → Post → Reverse ============ */
+
+    private static function requireOwnerAdmin(): void {
+        if (!is_owner_or_admin()) {
+            http_response_code(403);
+            view('error/403', ['perm' => 'opening_balances (owner/admin only)']);
+            exit;
+        }
+    }
+
+    /** Refuse staged-row edits once an opening date has been posted (no silent overwrite). */
+    private static function guardPosted(string $date): void {
+        if (!OpeningPosting::isPosted($date)) return;
+        flash('error', __('Opening balances for this date are already posted. Use Preview & Post → Reverse Opening Balance before editing staged rows.'));
+        redirect('openingbalances/preview', ['opening_date' => $date]);
+    }
+
+    /** Preview before posting: every row, destination ledger, validation and reconciliation. */
+    public static function preview(): void {
+        self::requireOwnerAdmin();
+        $openingDate = self::openingDate();
+        $plan = OpeningPosting::plan($openingDate);
+
+        view('openingbalances/preview', [
+            'openingDate' => $openingDate,
+            'plan' => $plan,
+            'title' => __('Preview Opening Balance Posting'),
+        ]);
+    }
+
+    /** Final Owner/Admin confirmation — posts into the existing ledgers (atomic). */
+    public static function postOpening(): void {
+        self::requireOwnerAdmin();
+        require_post(); csrf_verify();
+        $openingDate = self::openingDate();
+        $authorize = (string)inp('authorize') !== '';
+        $reason = (string)inp('auth_reason', '');
+
+        try {
+            $res = OpeningPosting::post($openingDate, $authorize, $reason);
+            $msg = $res['message'] ?? __('Opening balances posted.');
+            if (($res['status'] ?? '') === 'already_posted') flash('warning', $msg);
+            else flash('success', $msg . (isset($res['entry_id']) && $res['entry_id'] ? ' (JV #' . (int)$res['entry_id'] . ')' : ''));
+        } catch (Throwable $e) {
+            flash('error', $e->getMessage());
+        }
+        redirect('openingbalances/preview', ['opening_date' => $openingDate]);
+    }
+
+    /** Reversal/correction: keeps the original posted history, writes a reversal entry. */
+    public static function reverseOpening(): void {
+        self::requireOwnerAdmin();
+        require_post(); csrf_verify();
+        $openingDate = self::openingDate();
+        try {
+            $res = OpeningPosting::reverse($openingDate, (string)inp('reverse_reason', ''));
+            flash('success', $res['message'] ?? __('Opening balances reversed.'));
+        } catch (Throwable $e) {
+            flash('error', $e->getMessage());
+        }
+        redirect('openingbalances/preview', ['opening_date' => $openingDate]);
     }
 }

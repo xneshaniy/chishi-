@@ -1,21 +1,22 @@
 <?php
 /**
- * Build justi_erp_production.zip — lint all PHP, package only production files, verify no secrets.
+ * Build ctc_erp_full_20261204.zip — lint all PHP, package only production files, verify no secrets.
  * Usage: php tests/build_production_zip.php
  * Never ship this file's output for anything except Hostinger production deployment.
  */
 $root = dirname(__DIR__);
-$zipPath = $root . '/justi_erp_production.zip';
+$zipPath = $root . '/ctc_erp_full_20261204.zip';
 
 /* ---------- Exclusions (relative paths) ---------- */
 $excludeExact = [
     'justi_erp_production.zip',
+    'ctc_erp_full_20261204.zip',
     'config/config.php',
     'database/seed_demo.php',
     'database/schema.sqlite.sql',
     'dev-router.php',
 ];
-$excludeDirs = ['tests/', 'preview/'];
+$excludeDirs = ['tests/', 'preview/', 'scripts/', '.git/'];
 function isExcluded(string $rel): bool {
     global $excludeExact, $excludeDirs, $root;
     $rel = str_replace('\\', '/', $rel);
@@ -27,7 +28,7 @@ function isExcluded(string $rel): bool {
         return !($base === '.htaccess' || $base === '.gitkeep');
     }
     // junk files anywhere
-    if (preg_match('/\.(log|tmp|bak|swp|sqlite|sqlite3)$/i', $rel)) return true;
+    if (preg_match('/\.(log|tmp|bak|swp|sqlite|sqlite3|zip)$/i', $rel)) return true;
     if (preg_match('/(Thumbs\.db|\.DS_Store)$/i', $rel)) return true;
     // dev sqlite regardless of path
     if (str_contains($rel, 'dev.sqlite')) return true;

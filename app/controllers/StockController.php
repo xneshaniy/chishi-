@@ -30,7 +30,7 @@ final class StockController {
         $p = paginate($sql, $params, intv(inp('page', 1)), 25);
         view('stock/movements', ['p' => $p, 'filters' => compact('productId', 'wh', 'type', 'from', 'to'),
             'products' => self::productOptions(), 'warehouses' => self::warehouseOptions(),
-            'types' => ['opening','purchase','sale','sale_return','sale_reversal','purchase_reversal','adjustment_in','adjustment_out','transfer_in','transfer_out','production_in','production_consumption','damaged','expired','salesman_issue_out','salesman_issue_in'],
+            'types' => ['opening','opening_balance','opening_balance_reversal','purchase','sale','sale_return','sale_reversal','purchase_reversal','adjustment_in','adjustment_out','transfer_in','transfer_out','production_in','production_consumption','damaged','expired','salesman_issue_out','salesman_issue_in'],
             'title' => 'Stock Ledger']);
     }
 
@@ -405,13 +405,14 @@ final class StockController {
         $date = inp('date', today());
         $cm = self::companyMovements();
         $rows = db_all("SELECT p.id, p.sku, p.name, u.short AS unit_short,
-                       COALESCE((SELECT SUM(qty) FROM stock_movements sm WHERE sm.product_id = p.id AND date(sm.created_at) < ? AND " . $cm . "), 0) AS opening,
-                       COALESCE((SELECT SUM(qty) FROM stock_movements sm WHERE sm.product_id = p.id AND date(sm.created_at) = ? AND $cm AND sm.type IN ('purchase','claim_goods','opening')), 0) AS purchased,
+                       (COALESCE((SELECT SUM(qty) FROM stock_movements sm WHERE sm.product_id = p.id AND date(sm.created_at) < ? AND " . $cm . "), 0)
+                        + COALESCE((SELECT SUM(qty) FROM stock_movements sm WHERE sm.product_id = p.id AND date(sm.created_at) = ? AND $cm AND sm.type IN ('opening','opening_balance','opening_balance_reversal')), 0)) AS opening,
+                       COALESCE((SELECT SUM(qty) FROM stock_movements sm WHERE sm.product_id = p.id AND date(sm.created_at) = ? AND $cm AND sm.type IN ('purchase','claim_goods')), 0) AS purchased,
                        COALESCE((SELECT -SUM(qty) FROM stock_movements sm WHERE sm.product_id = p.id AND date(sm.created_at) = ? AND $cm AND sm.type IN ('production_consumption','factory_consumption','rm_usage')), 0) AS consumed,
                        COALESCE((SELECT SUM(qty) FROM stock_movements sm WHERE sm.product_id = p.id AND date(sm.created_at) = ? AND $cm AND sm.type IN ('adjustment_in','adjustment_out','transfer_in','transfer_out')), 0) AS adjustments,
-                       COALESCE((SELECT SUM(qty) FROM stock_movements sm WHERE sm.product_id = p.id AND date(sm.created_at) = ? AND $cm), 0) AS net_today
+                       COALESCE((SELECT SUM(qty) FROM stock_movements sm WHERE sm.product_id = p.id AND date(sm.created_at) = ? AND $cm AND sm.type NOT IN ('opening','opening_balance','opening_balance_reversal')), 0) AS net_today
                 FROM products p LEFT JOIN units u ON u.id = p.unit_id
-                WHERE p.kind IN ('raw','packaging') AND p.is_active = 1 ORDER BY p.name", [$date, $date, $date, $date, $date]);
+                WHERE p.kind IN ('raw','packaging') AND p.is_active = 1 ORDER BY p.name", [$date, $date, $date, $date, $date, $date]);
         $pur = 0.0; $con = 0.0; $adj = 0.0;
         foreach ($rows as &$r) {
             $r['opening'] = (float)$r['opening']; $r['purchased'] = (float)$r['purchased']; $r['consumed'] = (float)$r['consumed']; $r['adjustments'] = (float)$r['adjustments']; $r['closing'] = $r['opening'] + (float)$r['net_today'];
@@ -433,7 +434,8 @@ final class StockController {
         $date = inp('date', today());
         $cm = self::companyMovements();
         $rows = db_all("SELECT p.id, p.sku, p.name, u.short AS unit_short,
-                       COALESCE((SELECT SUM(qty) FROM stock_movements sm WHERE sm.product_id = p.id AND date(sm.created_at) < ? AND $cm), 0) AS opening,
+                       (COALESCE((SELECT SUM(qty) FROM stock_movements sm WHERE sm.product_id = p.id AND date(sm.created_at) < ? AND $cm), 0)
+                        + COALESCE((SELECT SUM(qty) FROM stock_movements sm WHERE sm.product_id = p.id AND date(sm.created_at) = ? AND $cm AND sm.type IN ('opening','opening_balance','opening_balance_reversal')), 0)) AS opening,
                        COALESCE((SELECT SUM(qty) FROM stock_movements sm WHERE sm.product_id = p.id AND date(sm.created_at) = ? AND $cm AND sm.type = 'production_in'), 0) AS produced,
                        COALESCE((SELECT -SUM(qty) FROM stock_movements sm WHERE sm.product_id = p.id AND date(sm.created_at) = ? AND $cm AND sm.type = 'salesman_issue_out'), 0) AS issued_to_salesmen,
                        COALESCE((SELECT SUM(sii.paid_qty) FROM salesman_issue_items sii JOIN salesman_issues i2 ON i2.id = sii.issue_id WHERE sii.product_id = p.id AND date(i2.date) = ? AND i2.status <> 'reversed'), 0) AS issued_paid,
@@ -441,9 +443,9 @@ final class StockController {
                        COALESCE((SELECT -SUM(qty) FROM stock_movements sm WHERE sm.product_id = p.id AND date(sm.created_at) = ? AND $cm AND sm.type = 'sale'), 0) AS sold,
                        COALESCE((SELECT SUM(qty) FROM stock_movements sm WHERE sm.product_id = p.id AND date(sm.created_at) = ? AND $cm AND sm.type = 'sale_return'), 0) AS sales_returns,
                        COALESCE((SELECT SUM(qty) FROM stock_movements sm WHERE sm.product_id = p.id AND date(sm.created_at) = ? AND $cm AND sm.type IN ('adjustment_in','adjustment_out')), 0) AS adjustments,
-                       COALESCE((SELECT SUM(qty) FROM stock_movements sm WHERE sm.product_id = p.id AND date(sm.created_at) = ? AND $cm), 0) AS net_today
+                       COALESCE((SELECT SUM(qty) FROM stock_movements sm WHERE sm.product_id = p.id AND date(sm.created_at) = ? AND $cm AND sm.type NOT IN ('opening','opening_balance','opening_balance_reversal')), 0) AS net_today
                 FROM products p LEFT JOIN units u ON u.id = p.unit_id
-                WHERE p.kind = 'finished' AND p.is_active = 1 ORDER BY p.name", [$date, $date, $date, $date, $date, $date, $date, $date, $date]);
+                WHERE p.kind = 'finished' AND p.is_active = 1 ORDER BY p.name", [$date, $date, $date, $date, $date, $date, $date, $date, $date, $date]);
         $totProd = 0.0; $totIss = 0.0; $totIssPaid = 0.0; $totIssBonus = 0.0; $totSold = 0.0; $totRet = 0.0; $totAdj = 0.0;
         foreach ($rows as &$r) {
             $r['opening'] = (float)$r['opening']; $r['produced'] = (float)$r['produced']; $r['issued_to_salesmen'] = (float)$r['issued_to_salesmen']; $r['issued_paid'] = (float)$r['issued_paid']; $r['issued_bonus'] = (float)$r['issued_bonus']; $r['sold'] = (float)$r['sold']; $r['sales_returns'] = (float)$r['sales_returns']; $r['adjustments'] = (float)$r['adjustments']; $r['closing'] = $r['opening'] + (float)$r['net_today'];

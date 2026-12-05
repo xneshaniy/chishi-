@@ -2839,6 +2839,13 @@ final class SalesmenController {
         foreach (db_all("SELECT s.id, s.reference, s.date, s.created_at, s.remaining_payable FROM salesman_settlements s WHERE s.salesman_id = ? AND s.date BETWEEN ? AND ? ORDER BY s.id DESC", [$id, $from, $to]) as $r) {
             $push($r['created_at'], $r['date'], 'Settlement', $r['reference'] ?: ('DS-' . $r['id']), 'Daily settlement signed off — remaining Rs ' . number_format((float)$r['remaining_payable'], 2), 0, 0, 0, 0, 0, null);
         }
+        foreach (db_all("SELECT id, date, created_at, doc_type, doc_no, debit, credit, balance, notes FROM salesman_ledger WHERE salesman_id = ? AND doc_type IN ('opening','opening_rev') AND date BETWEEN ? AND ? ORDER BY id DESC", [$id, $from, $to]) as $r) {
+            $isRev = $r['doc_type'] === 'opening_rev';
+            $amt = $isRev ? (float)$r['credit'] - (float)$r['debit'] : (float)$r['debit'] - (float)$r['credit'];
+            $push($r['created_at'], $r['date'], $isRev ? 'Opening Reversal' : 'Opening Balance', $r['doc_no'] ?: 'OPENING',
+                (string)($r['notes'] ?: ($isRev ? 'Opening balance reversal' : 'Previous outstanding opening balance')),
+                $isRev ? 0 : max(0.0, $amt), $isRev ? max(0.0, $amt) : 0, 0, 0, 0, (float)$r['balance']);
+        }
         usort($events, fn($a, $b) => strcmp((string)$b['ts'], (string)$a['ts']));
         return $events;
     }
